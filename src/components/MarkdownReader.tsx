@@ -211,12 +211,12 @@ Fox 是专为 **技术阅读、概念深剖与公式理解** 设计的 Markdown 
 
 Fox 内置行内与独立块数学公式渲染，学术材料与算法论文无缝呈现：
 
-- **行内公式**：质能方程为 $E = mc^2$，高斯正态分布常数项 $\frac{1}{\sigma \sqrt{2\pi}}$。
+- **行内公式**：质能方程为 $E = mc^2$，高斯正态分布常数项 $\\frac{1}{\\sigma \\sqrt{2\\pi}}$。
 - **独立公式块**：欧拉恒等式与柯西不等式：
 
-$$e^{i\pi} + 1 = 0$$
+$$e^{i\\pi} + 1 = 0$$
 
-$$\left( \sum_{k=1}^n a_k b_k \right)^2 \leq \left( \sum_{k=1}^n a_k^2 \right) \left( \sum_{k=1}^n b_k^2 \right)$$
+$$\\left( \\sum_{k=1}^n a_k b_k \\right)^2 \\leq \\left( \\sum_{k=1}^n a_k^2 \\right) \\left( \\sum_{k=1}^n b_k^2 \\right)$$
 
 ---
 
@@ -735,16 +735,16 @@ export const MarkdownReader: React.FC = () => {
       {/* Top Header */}
       <div
         data-tauri-drag-region
-        className="h-12 border-b border-neutral-200 dark:border-neutral-800 px-6 flex items-center justify-between bg-white/80 dark:bg-[#141416]/80 backdrop-blur-sm z-20 flex-shrink-0 select-none"
+        className="h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-6 flex items-center justify-between gap-2 bg-white/80 dark:bg-[#141416]/80 backdrop-blur-sm z-20 flex-shrink-0 select-none"
       >
         {/* Document Switcher Dropdown */}
-        <div className="relative flex items-center gap-2 min-w-0" ref={dropdownRef}>
+        <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={dropdownRef}>
           <FileText className="w-4 h-4 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
 
           <button
             type="button"
             onClick={() => setIsDocDropdownOpen(!isDocDropdownOpen)}
-            className="group flex items-center gap-1.5 text-sm font-semibold text-neutral-800 dark:text-neutral-100 hover:text-fox-darkOrange dark:hover:text-fox-orange transition-colors max-w-[240px] truncate select-none text-left"
+            className="group flex items-center gap-1.5 text-sm font-semibold text-neutral-800 dark:text-neutral-100 hover:text-fox-darkOrange dark:hover:text-fox-orange transition-colors min-w-0 max-w-[240px] truncate select-none text-left"
             title="点击切换最近打开的文档"
           >
             <span className="truncate">{activeDocName || '未打开文档'}</span>
@@ -755,7 +755,7 @@ export const MarkdownReader: React.FC = () => {
             />
           </button>
 
-          <span className="text-xs text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded select-none flex-shrink-0">
+          <span className="hidden md:inline-flex text-xs text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded select-none flex-shrink-0 whitespace-nowrap">
             {activeDocId ? `已读 ${Math.round(readingProgress || 0)}%` : '只读'}
           </span>
 
@@ -764,7 +764,7 @@ export const MarkdownReader: React.FC = () => {
             <button
               type="button"
               onClick={handleToggleEditMode}
-              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors flex-shrink-0 ${
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors flex-shrink-0 whitespace-nowrap ${
                 isEditMode
                   ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange border border-fox-orange/40'
                   : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 hover:bg-neutral-200/70 dark:hover:bg-neutral-700/70'
@@ -854,12 +854,12 @@ export const MarkdownReader: React.FC = () => {
         </div>
 
         {/* Right Action Icons: Workspace + Search + TOC + Open Folder + Open File */}
-        <div className="flex items-center gap-1.5 select-none">
+        <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
           {/* Workspace Sidebar Toggle */}
           <button
             type="button"
             onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+            className={`flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${
               isWorkspaceOpen
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
@@ -870,8 +870,8 @@ export const MarkdownReader: React.FC = () => {
                 : '展开工作区侧边栏 (Cmd+Shift+E)'
             }
           >
-            <FolderTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span className="hidden md:inline">工作区</span>
+            <FolderTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
+            <span className="hidden lg:inline">工作区</span>
             {workspace && workspace.totalFiles > 0 && (
               <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {workspace.totalFiles}
@@ -883,30 +883,30 @@ export const MarkdownReader: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsSearchOpen(!isSearchOpen)}
-            className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+            className={`flex items-center gap-1 px-2 lg:px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${
               isSearchOpen
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
             title="查找正文 (Cmd+F / Ctrl+F)"
           >
-            <Search className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span className="hidden sm:inline">查找</span>
+            <Search className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
+            <span className="hidden lg:inline">查找</span>
           </button>
 
           {/* Table of Contents Toggle */}
           <button
             type="button"
             onClick={() => setIsTocOpen(!isTocOpen)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+            className={`flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${
               isTocOpen
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
             title={isTocOpen ? '收起大纲 (Cmd+B / Cmd+T)' : '展开大纲 (Cmd+B / Cmd+T)'}
           >
-            <ListTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span className="hidden sm:inline">大纲</span>
+            <ListTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
+            <span className="hidden md:inline">大纲</span>
             {tocItems.length > 0 && (
               <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {tocItems.length}
@@ -931,10 +931,10 @@ export const MarkdownReader: React.FC = () => {
             type="button"
             onClick={triggerOpenFolder}
             title="打开本地文件夹作为工作区 (Cmd+Shift+O)"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors"
+            className="flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span className="hidden lg:inline">打开文件夹</span>
+            <FolderOpen className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
+            <span className="hidden xl:inline">打开文件夹</span>
           </button>
 
           <input
@@ -952,10 +952,10 @@ export const MarkdownReader: React.FC = () => {
             type="button"
             onClick={triggerOpenFile}
             title="打开本地 Markdown 文件 (Cmd+O)"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
-            <Upload className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-            <span>打开文件</span>
+            <Upload className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
+            <span className="hidden md:inline">打开文件</span>
           </button>
         </div>
       </div>

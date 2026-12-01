@@ -539,9 +539,9 @@ export const ChatPanel: React.FC = () => {
       {/* Top Header */}
       <div
         data-tauri-drag-region
-        className={`h-12 border-b border-neutral-200 dark:border-neutral-800 px-4 ${
-          isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-4'
-        } flex items-center justify-between bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
+        className={`h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-4 ${
+          isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-3 sm:pl-4'
+        } flex items-center justify-between gap-2 bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
       >
         <FoxMascot
           earState={foxEarState}
@@ -549,7 +549,7 @@ export const ChatPanel: React.FC = () => {
           onClick={triggerFocusInput}
         />
 
-        <div className="flex items-center gap-1.5 select-none">
+        <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
           {config && (
             <button
               type="button"
@@ -861,7 +861,7 @@ export const ChatPanel: React.FC = () => {
                 ? '围绕选中的内容提问… (Enter / Cmd+Enter 发送)'
                 : '围绕当前文档提问… (Enter / Cmd+Enter 发送)'
             }
-            className="flex-1 bg-transparent resize-none text-xs text-neutral-800 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-none max-h-28 py-0.5"
+            className="flex-1 min-w-0 bg-transparent resize-none text-xs text-neutral-800 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-none max-h-28 py-0.5"
           />
 
           {isGenerating ? (

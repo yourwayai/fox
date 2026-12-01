@@ -57,7 +57,7 @@ export const FoxMascot: React.FC<FoxMascotProps> = memo(
       <div
         onClick={onClick}
         title="点击快速聚焦提问框"
-        className={`group flex items-center gap-2.5 cursor-pointer select-none transition-all ${className}`}
+        className={`group flex items-center gap-2.5 min-w-0 cursor-pointer select-none transition-all ${className}`}
       >
         {/* Fox Avatar with subtle reading progress ring */}
         <div className="relative w-9 h-9 flex-shrink-0 flex items-center justify-center">
@@ -99,14 +99,14 @@ export const FoxMascot: React.FC<FoxMascotProps> = memo(
         </div>
 
         {/* State & progress badge */}
-        <div className="flex flex-col">
-          <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 leading-tight flex items-center gap-1.5">
-            Fox
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border font-normal ${badgeColor}`}>
+        <div className="flex flex-col min-w-0">
+          <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 leading-tight flex items-center gap-1.5 min-w-0">
+            <span className="flex-shrink-0">Fox</span>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border font-normal whitespace-nowrap truncate ${badgeColor}`}>
               {stateText}
             </span>
           </span>
-          <span className="text-[10px] text-neutral-400 dark:text-neutral-500">
+          <span className="text-[10px] text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
             阅读进度 {Math.round(clampedProgress)}%
           </span>
         </div>
