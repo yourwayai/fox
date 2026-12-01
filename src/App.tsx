@@ -1,8 +1,10 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatPanel } from './components/ChatPanel';
 import { MarkdownReader } from './components/MarkdownReader';
+import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { SettingsModal } from './components/SettingsModal';
 import { DomainConfirmModal } from './components/DomainConfirmModal';
+import { DiffPatchModal } from './components/DiffPatchModal';
 import { useAppStore } from './store/useAppStore';
 import { isTauriApp, readMarkdownFileFromPath } from './utils/tauriBridge';
 import { computeContentHash, buildDocumentId } from './utils/contextExtractor';
@@ -12,12 +14,15 @@ export const App: React.FC = () => {
   const setSplitRatio = useAppStore((s) => s.setSplitRatio);
   const setActiveDocument = useAppStore((s) => s.setActiveDocument);
   const triggerOpenFile = useAppStore((s) => s.triggerOpenFile);
+  const triggerOpenFolder = useAppStore((s) => s.triggerOpenFolder);
   const setIsSettingsOpen = useAppStore((s) => s.setIsSettingsOpen);
   const setIsTocOpen = useAppStore((s) => s.setIsTocOpen);
+  const setIsWorkspaceOpen = useAppStore((s) => s.setIsWorkspaceOpen);
   const triggerFocusInput = useAppStore((s) => s.triggerFocusInput);
   const [isDragging, setIsDragging] = useState(false);
+  const mainPaneRef = useRef<HTMLDivElement>(null);
 
-  // Global Keyboard Shortcuts (Cmd+O, Cmd+B/T, Cmd+,, Cmd+L, Esc)
+  // Global Keyboard Shortcuts (Cmd+O, Cmd+Shift+O, Cmd+Shift+E, Cmd+B/T, Cmd+,, Cmd+L, Esc)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
@@ -27,10 +32,25 @@ export const App: React.FC = () => {
         target?.tagName === 'TEXTAREA' ||
         target?.isContentEditable;
 
+      // Cmd / Ctrl + Shift + O -> Open local Workspace Folder
+      if (isMod && e.shiftKey && (e.key === 'o' || e.key === 'O')) {
+        e.preventDefault();
+        triggerOpenFolder();
+        return;
+      }
+
       // Cmd / Ctrl + O -> Open local Markdown file
-      if (isMod && (e.key === 'o' || e.key === 'O')) {
+      if (isMod && !e.shiftKey && (e.key === 'o' || e.key === 'O')) {
         e.preventDefault();
         triggerOpenFile();
+        return;
+      }
+
+      // Cmd / Ctrl + Shift + E -> Toggle Workspace Folder Sidebar
+      if (isMod && e.shiftKey && (e.key === 'e' || e.key === 'E')) {
+        e.preventDefault();
+        const currentOpen = useAppStore.getState().isWorkspaceOpen;
+        setIsWorkspaceOpen(!currentOpen);
         return;
       }
 
@@ -42,7 +62,7 @@ export const App: React.FC = () => {
       }
 
       // Cmd / Ctrl + B or Cmd / Ctrl + T -> Toggle Table of Contents (when not actively typing)
-      if (isMod && (e.key === 'b' || e.key === 'B' || e.key === 't' || e.key === 'T') && !isInput) {
+      if (isMod && !e.shiftKey && (e.key === 'b' || e.key === 'B' || e.key === 't' || e.key === 'T') && !isInput) {
         e.preventDefault();
         const currentToc = useAppStore.getState().isTocOpen;
         setIsTocOpen(!currentToc);
@@ -74,6 +94,11 @@ export const App: React.FC = () => {
           state.setPendingDomainConfirm(null);
           return;
         }
+        if (state.pendingPatchModal) {
+          e.preventDefault();
+          state.closePatchModal();
+          return;
+        }
         if (state.isTocOpen) {
           e.preventDefault();
           state.setIsTocOpen(false);
@@ -94,7 +119,7 @@ export const App: React.FC = () => {
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown);
     };
-  }, [triggerOpenFile, setIsSettingsOpen, setIsTocOpen, triggerFocusInput]);
+  }, [triggerOpenFile, triggerOpenFolder, setIsSettingsOpen, setIsTocOpen, setIsWorkspaceOpen, triggerFocusInput]);
 
   // Listen for native OS "open-file" events (CLI argument or Finder double click)
   useEffect(() => {
@@ -138,7 +163,10 @@ export const App: React.FC = () => {
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!isDragging) return;
-      const newRatio = e.clientX / window.innerWidth;
+      const rect = mainPaneRef.current?.getBoundingClientRect();
+      const totalWidth = rect?.width || window.innerWidth;
+      const offsetX = rect ? e.clientX - rect.left : e.clientX;
+      const newRatio = offsetX / totalWidth;
       if (newRatio >= 0.25 && newRatio <= 0.6) {
         setSplitRatio(newRatio);
       }
@@ -166,27 +194,34 @@ export const App: React.FC = () => {
         isDragging ? 'select-none cursor-col-resize' : ''
       }`}
     >
-      {/* Left AI Conversation Panel */}
-      <div style={{ width: `${splitRatio * 100}%` }} className="h-full flex-shrink-0">
-        <ChatPanel />
+      {/* Collapsible Left Workspace Folder Sidebar */}
+      <WorkspaceSidebar />
+
+      {/* Main Split Area: Left AI Chat + Right Markdown Reader */}
+      <div ref={mainPaneRef} className="flex-1 min-w-0 flex h-full">
+        {/* Left AI Conversation Panel */}
+        <div style={{ width: `${splitRatio * 100}%` }} className="h-full flex-shrink-0">
+          <ChatPanel />
+        </div>
+
+        {/* Draggable Divider */}
+        <div
+          onMouseDown={handleMouseDown}
+          className="w-1.5 h-full bg-neutral-200 dark:bg-neutral-800 hover:bg-fox-orange/70 cursor-col-resize transition-colors flex-shrink-0 relative group"
+        >
+          <div className="absolute inset-y-0 -left-1 -right-1 z-20" />
+        </div>
+
+        {/* Right Markdown Reader Panel */}
+        <div className="flex-1 h-full min-w-0">
+          <MarkdownReader />
+        </div>
       </div>
 
-      {/* Draggable Divider */}
-      <div
-        onMouseDown={handleMouseDown}
-        className="w-1.5 h-full bg-neutral-200 dark:bg-neutral-800 hover:bg-fox-orange/70 cursor-col-resize transition-colors flex-shrink-0 relative group"
-      >
-        <div className="absolute inset-y-0 -left-1 -right-1 z-20" />
-      </div>
-
-      {/* Right Markdown Reader Panel */}
-      <div className="flex-1 h-full min-w-0">
-        <MarkdownReader />
-      </div>
-
-      {/* Settings Modal & Privacy Domain Confirm Modal */}
+      {/* Settings Modal, Privacy Domain Confirm Modal & AI Diff Patch Modal */}
       <SettingsModal />
       <DomainConfirmModal />
+      <DiffPatchModal />
     </div>
   );
 };

@@ -22,6 +22,17 @@ import {
   Languages,
   Wand2,
   CheckSquare,
+  FolderTree,
+  FolderOpen,
+  Lock,
+  Pencil,
+  Save,
+  Undo2,
+  Download,
+  Columns2,
+  FileDiff,
+  X,
+  Info,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { SelectionContext, PromptActionType } from '../types';
@@ -258,6 +269,7 @@ export const MarkdownReader: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const markdownBodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const scrollRafRef = useRef<number | null>(null);
 
   // Fine-grained Zustand subscriptions
@@ -273,8 +285,14 @@ export const MarkdownReader: React.FC = () => {
   const reduceMotion = useAppStore((s) => s.reduceMotion);
   const isTocOpen = useAppStore((s) => s.isTocOpen);
   const setIsTocOpen = useAppStore((s) => s.setIsTocOpen);
+  const workspace = useAppStore((s) => s.workspace);
+  const isWorkspaceOpen = useAppStore((s) => s.isWorkspaceOpen);
+  const setIsWorkspaceOpen = useAppStore((s) => s.setIsWorkspaceOpen);
   const openFileSignal = useAppStore((s) => s.openFileSignal);
   const triggerOpenFile = useAppStore((s) => s.triggerOpenFile);
+  const openFolderSignal = useAppStore((s) => s.openFolderSignal);
+  const triggerOpenFolder = useAppStore((s) => s.triggerOpenFolder);
+  const loadWebWorkspaceFiles = useAppStore((s) => s.loadWebWorkspaceFiles);
 
   const setActiveDocument = useAppStore((s) => s.setActiveDocument);
   const openRecentDocument = useAppStore((s) => s.openRecentDocument);
@@ -282,7 +300,19 @@ export const MarkdownReader: React.FC = () => {
   const setScrollPosition = useAppStore((s) => s.setScrollPosition);
   const setActiveQuote = useAppStore((s) => s.setActiveQuote);
   const executePromptAction = useAppStore((s) => s.executePromptAction);
+  const sendQuestion = useAppStore((s) => s.sendQuestion);
   const triggerFocusInput = useAppStore((s) => s.triggerFocusInput);
+  const isEditMode = useAppStore((s) => s.isEditMode);
+  const editDraftContent = useAppStore((s) => s.editDraftContent);
+  const isSavingEdit = useAppStore((s) => s.isSavingEdit);
+  const editSaveNotice = useAppStore((s) => s.editSaveNotice);
+  const lastPrePatchSnapshot = useAppStore((s) => s.lastPrePatchSnapshot);
+  const setIsEditMode = useAppStore((s) => s.setIsEditMode);
+  const setEditDraftContent = useAppStore((s) => s.setEditDraftContent);
+  const clearEditSaveNotice = useAppStore((s) => s.clearEditSaveNotice);
+  const saveDocumentContent = useAppStore((s) => s.saveDocumentContent);
+  const undoLastPatch = useAppStore((s) => s.undoLastPatch);
+  const dismissLastPatchBanner = useAppStore((s) => s.dismissLastPatchBanner);
   const trustedImageDomains = useAppStore((s) => s.trustedImageDomains);
   const trustImageDomain = useAppStore((s) => s.trustImageDomain);
   const promptActions = useAppStore((s) => s.promptActions);
@@ -318,8 +348,43 @@ export const MarkdownReader: React.FC = () => {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [isDocDropdownOpen, setIsDocDropdownOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isSplitPreview, setIsSplitPreview] = useState(true);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const isDirty = isEditMode && editDraftContent !== activeDocContent;
+  const canWriteToDisk = Boolean(isTauriApp() && activeDocFilePath);
+
+  const handleToggleEditMode = useCallback(() => {
+    if (isEditMode) {
+      if (isDirty) {
+        const confirmExit = window.confirm('当前有尚未保存的修改，确定退出编辑并放弃草稿吗？');
+        if (!confirmExit) return;
+      }
+      setIsEditMode(false);
+    } else {
+      setSelectionBox((prev) => ({ ...prev, visible: false }));
+      setIsEditMode(true);
+    }
+  }, [isEditMode, isDirty, setIsEditMode]);
+
+  const handleSaveEdit = useCallback(async () => {
+    await saveDocumentContent(editDraftContent);
+  }, [saveDocumentContent, editDraftContent]);
+
+  const handleExportDraft = useCallback(() => {
+    const contentToExport = isEditMode ? editDraftContent : activeDocContent;
+    if (!contentToExport) return;
+    const blob = new Blob([contentToExport], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = activeDocName || 'document.md';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, [isEditMode, editDraftContent, activeDocContent, activeDocName]);
 
   // Extract TOC items from active content
   const tocItems = useMemo(
@@ -340,6 +405,13 @@ export const MarkdownReader: React.FC = () => {
       fileInputRef.current?.click();
     }
   }, [openFileSignal]);
+
+  // Listen for global open folder trigger (e.g. Cmd+Shift+O in Web mode)
+  useEffect(() => {
+    if (openFolderSignal > 0 && !isTauriApp()) {
+      folderInputRef.current?.click();
+    }
+  }, [openFolderSignal]);
 
   // Handle file loading with collision-free ID, filePath and contentHash
   const processFile = useCallback(
@@ -602,6 +674,18 @@ export const MarkdownReader: React.FC = () => {
     void executePromptAction(quote, action);
   };
 
+  // Action: Ask AI for a structured Markdown rewrite suggestion (for Diff & Patch)
+  const handleSuggestEdit = () => {
+    if (!selectionBox.context) return;
+    const quote = selectionBox.context;
+    setSelectionBox((prev) => ({ ...prev, visible: false }));
+    window.getSelection()?.removeAllRanges();
+    void sendQuestion(
+      '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。',
+      { quoteOverride: quote }
+    );
+  };
+
   // Action: Add quote to question input
   const handleAddToQuestion = () => {
     if (!selectionBox.context) return;
@@ -675,6 +759,36 @@ export const MarkdownReader: React.FC = () => {
             {activeDocId ? `已读 ${Math.round(readingProgress || 0)}%` : '只读'}
           </span>
 
+          {/* Optional Read-Only Sandbox / Edit Mode Toggle */}
+          {activeDocId && (
+            <button
+              type="button"
+              onClick={handleToggleEditMode}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors flex-shrink-0 ${
+                isEditMode
+                  ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange border border-fox-orange/40'
+                  : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 hover:bg-neutral-200/70 dark:hover:bg-neutral-700/70'
+              }`}
+              title={
+                isEditMode
+                  ? '点击退出编辑并恢复只读沙箱'
+                  : '当前为默认只读沙箱模式，点击开启轻量编辑'
+              }
+            >
+              {isEditMode ? (
+                <>
+                  <Pencil className="w-3 h-3" />
+                  <span>{isDirty ? '编辑中*' : '编辑中'}</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3 h-3" />
+                  <span>只读</span>
+                </>
+              )}
+            </button>
+          )}
+
           {/* Recent Docs Dropdown Menu */}
           {isDocDropdownOpen && (
             <div className="doc-dropdown absolute left-0 top-10 w-72 bg-white dark:bg-[#1C1C20] rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 py-2 z-50 fox-pop-in select-none">
@@ -739,8 +853,32 @@ export const MarkdownReader: React.FC = () => {
           )}
         </div>
 
-        {/* Right Action Icons: Search + TOC toggle + Open file */}
-        <div className="flex items-center gap-2 select-none">
+        {/* Right Action Icons: Workspace + Search + TOC + Open Folder + Open File */}
+        <div className="flex items-center gap-1.5 select-none">
+          {/* Workspace Sidebar Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+              isWorkspaceOpen
+                ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
+                : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+            }`}
+            title={
+              isWorkspaceOpen
+                ? '收起工作区侧边栏 (Cmd+Shift+E)'
+                : '展开工作区侧边栏 (Cmd+Shift+E)'
+            }
+          >
+            <FolderTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
+            <span className="hidden md:inline">工作区</span>
+            {workspace && workspace.totalFiles > 0 && (
+              <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
+                {workspace.totalFiles}
+              </span>
+            )}
+          </button>
+
           {/* In-Document Search Toggle */}
           <button
             type="button"
@@ -778,6 +916,29 @@ export const MarkdownReader: React.FC = () => {
 
           <input
             type="file"
+            ref={folderInputRef}
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                void loadWebWorkspaceFiles(e.target.files);
+              }
+              e.target.value = '';
+            }}
+            multiple
+            {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={triggerOpenFolder}
+            title="打开本地文件夹作为工作区 (Cmd+Shift+O)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
+            <span className="hidden lg:inline">打开文件夹</span>
+          </button>
+
+          <input
+            type="file"
             ref={fileInputRef}
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -799,43 +960,205 @@ export const MarkdownReader: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Body Area: Document on Left, optional TOC Drawer on Right */}
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* In-Document Search Bar */}
-        <DocumentSearch
-          isOpen={isSearchOpen}
-          onClose={() => setIsSearchOpen(false)}
-          containerRef={containerRef}
-        />
+      {/* Lightweight Edit Toolbar (when optional edit mode is enabled) */}
+      {isEditMode && (
+        <div className="px-4 py-2 border-b border-neutral-200 dark:border-neutral-800 bg-orange-50/40 dark:bg-[#19191D] flex flex-wrap items-center justify-between gap-2 text-xs select-none flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                isDirty
+                  ? 'text-fox-darkOrange dark:text-fox-orange'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isDirty ? 'bg-fox-orange animate-pulse' : 'bg-emerald-500'
+                }`}
+              />
+              {isDirty ? '有未保存修改' : '内容已同步'}
+            </span>
+            <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono">
+              {editDraftContent.split('\n').length} 行 · {editDraftContent.length} 字符
+            </span>
+          </div>
 
-        {/* Markdown Reader Body */}
-        <div
-          ref={containerRef}
-          onScroll={handleScroll}
-          onWheel={() => {
-            if (selectionBox.visible) {
-              setSelectionBox((prev) => ({ ...prev, visible: false }));
-            }
-          }}
-          className="flex-1 overflow-y-auto px-10 py-8"
-        >
-          <div ref={markdownBodyRef}>
-            <RenderedMarkdownBody
-              content={activeDocContent}
-              filePath={activeDocFilePath}
-              onAnchorNavigate={handleAnchorNavigate}
-              trustedDomains={trustedImageDomains}
-              allowedUrls={allowedImageUrls}
-              allowAllDocImages={allowAllDocImages}
-              onAllowImage={handleAllowImage}
-              onTrustDomain={handleTrustDomain}
-              onAllowAllDocImages={handleAllowAllDocImages}
-            />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsSplitPreview(!isSplitPreview)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                isSplitPreview
+                  ? 'bg-orange-100/80 dark:bg-orange-950/60 text-fox-darkOrange dark:text-fox-orange'
+                  : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
+              }`}
+              title="切换源码 / 双栏实时预览"
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>双栏预览</span>
+            </button>
+
+            {isDirty && (
+              <button
+                type="button"
+                onClick={() => setEditDraftContent(activeDocContent)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
+                title="放弃未保存改动并恢复原内容"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>还原</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleExportDraft}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
+              title="导出当前内容为 .md 文件"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>导出 .md</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleSaveEdit()}
+              disabled={isSavingEdit || (!isDirty && !canWriteToDisk)}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-semibold text-white bg-fox-orange hover:bg-fox-darkOrange transition-colors disabled:opacity-50"
+              title={canWriteToDisk ? '保存并写回本地源文件 (Cmd+S)' : '保存到当前会话 (Cmd+S)'}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{isSavingEdit ? '保存中…' : canWriteToDisk ? '写回源文件' : '保存更改'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleEditMode}
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors"
+            >
+              完成
+            </button>
           </div>
         </div>
+      )}
+
+      {/* Save / Patch Notice Banner with One-Click Undo */}
+      {(editSaveNotice || (lastPrePatchSnapshot && lastPrePatchSnapshot.docId === activeDocId)) && (
+        <div className="px-4 py-1.5 border-b border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2 select-none flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+            <span>{editSaveNotice || '已应用 AI 修改建议到当前文档'}</span>
+            {lastPrePatchSnapshot && lastPrePatchSnapshot.docId === activeDocId && (
+              <button
+                type="button"
+                onClick={() => void undoLastPatch()}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-200 font-semibold transition-colors"
+              >
+                <Undo2 className="w-3 h-3" />
+                <span>撤销上次 Patch</span>
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              clearEditSaveNotice();
+              dismissLastPatchBanner();
+            }}
+            className="p-0.5 text-emerald-600/70 hover:text-emerald-900 dark:hover:text-emerald-100 rounded"
+            title="关闭提示"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Main Body Area: Document/Editor on Left, optional TOC Drawer on Right */}
+      <div className="flex-1 flex overflow-hidden relative">
+        {/* In-Document Search Bar */}
+        {!isEditMode && (
+          <DocumentSearch
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            containerRef={containerRef}
+          />
+        )}
+
+        {isEditMode ? (
+          <div className="flex-1 flex overflow-hidden">
+            <div className={`${isSplitPreview ? 'w-1/2 border-r border-neutral-200 dark:border-neutral-800' : 'w-full'} h-full flex flex-col bg-[#FAFAFA] dark:bg-[#111113]`}>
+              <textarea
+                value={editDraftContent}
+                onChange={(e) => setEditDraftContent(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault();
+                    void handleSaveEdit();
+                  } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart;
+                    const end = el.selectionEnd;
+                    const nextVal =
+                      editDraftContent.slice(0, start) + '  ' + editDraftContent.slice(end);
+                    setEditDraftContent(nextVal);
+                    requestAnimationFrame(() => {
+                      el.selectionStart = el.selectionEnd = start + 2;
+                    });
+                  }
+                }}
+                spellCheck={false}
+                placeholder="在此轻量编辑 Markdown 原文… (Tab 缩进 · Cmd/Ctrl+S 保存)"
+                className="w-full h-full p-6 bg-transparent resize-none font-mono text-[13px] leading-6 text-neutral-800 dark:text-neutral-100 focus:outline-none select-text"
+              />
+            </div>
+
+            {isSplitPreview && (
+              <div className="w-1/2 h-full overflow-y-auto px-8 py-6 bg-white dark:bg-[#141416]">
+                <RenderedMarkdownBody
+                  content={editDraftContent}
+                  filePath={activeDocFilePath}
+                  onAnchorNavigate={handleAnchorNavigate}
+                  trustedDomains={trustedImageDomains}
+                  allowedUrls={allowedImageUrls}
+                  allowAllDocImages={allowAllDocImages}
+                  onAllowImage={handleAllowImage}
+                  onTrustDomain={handleTrustDomain}
+                  onAllowAllDocImages={handleAllowAllDocImages}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Markdown Reader Body */
+          <div
+            ref={containerRef}
+            onScroll={handleScroll}
+            onWheel={() => {
+              if (selectionBox.visible) {
+                setSelectionBox((prev) => ({ ...prev, visible: false }));
+              }
+            }}
+            className="flex-1 overflow-y-auto px-10 py-8"
+          >
+            <div ref={markdownBodyRef}>
+              <RenderedMarkdownBody
+                content={activeDocContent}
+                filePath={activeDocFilePath}
+                onAnchorNavigate={handleAnchorNavigate}
+                trustedDomains={trustedImageDomains}
+                allowedUrls={allowedImageUrls}
+                allowAllDocImages={allowAllDocImages}
+                onAllowImage={handleAllowImage}
+                onTrustDomain={handleTrustDomain}
+                onAllowAllDocImages={handleAllowAllDocImages}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Collapsible / Slide-over Table of Contents Panel */}
-        {isTocOpen && (
+        {isTocOpen && !isEditMode && (
           <TableOfContents
             items={tocItems}
             activeHeadingId={activeHeadingId}
@@ -874,6 +1197,16 @@ export const MarkdownReader: React.FC = () => {
           >
             <PlusCircle className="w-3.5 h-3.5 text-neutral-400" />
             <span>加入提问</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSuggestEdit}
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-emerald-300 hover:text-emerald-200"
+            title="让 AI 生成可差异对比并一键 Patch 回源文件的修改建议"
+          >
+            <FileDiff className="w-3.5 h-3.5 text-emerald-400" />
+            <span>修改建议</span>
           </button>
         </div>
       )}

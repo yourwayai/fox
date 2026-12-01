@@ -71,3 +71,22 @@ export interface ActiveDocument {
   scrollProgress: number; // initial / restored 0 - 100
   scrollTop: number;      // initial / restored precise pixel position
 }
+
+export interface WorkspaceNode {
+  name: string;
+  path: string;
+  relativePath: string;
+  isDir: boolean;
+  children?: WorkspaceNode[];
+  size?: number;
+}
+
+export interface WorkspaceState {
+  rootPath: string;
+  rootName: string;
+  nodes: WorkspaceNode[];
+  totalFiles: number;
+  truncated?: boolean;
+  lastScannedAt: number;
+  isWebSession?: boolean;
+}

@@ -47,6 +47,11 @@
         "name": "Markdown Document",
         "role": "Viewer"
       }
-    ]
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "hardenedRuntime": true,
+      "entitlements": "Entitlements.plist"
+    }
   }
 }

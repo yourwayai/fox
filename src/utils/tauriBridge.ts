@@ -1,4 +1,5 @@
 import { isTauri, convertFileSrc } from '@tauri-apps/api/core';
+import type { WorkspaceNode, WorkspaceState } from '../types';
 
 export function isTauriApp(): boolean {
   try {
@@ -140,6 +141,131 @@ export async function readMarkdownFileFromPath(filePath: string): Promise<{ path
     console.error(`[tauriBridge] Failed to read file from path "${filePath}":`, err);
     return null;
   }
+}
+
+interface RustWorkspaceScanResult {
+  rootPath: string;
+  rootName: string;
+  nodes: WorkspaceNode[];
+  totalFiles: number;
+  truncated: boolean;
+}
+
+interface RustWorkspaceFilePayload {
+  path: string;
+  name: string;
+  content: string;
+}
+
+/**
+ * Open native OS directory picker to select a Markdown workspace folder.
+ */
+export async function openWorkspaceFolderNative(): Promise<string | null> {
+  if (!isTauriApp()) return null;
+  try {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const selected = await open({
+      multiple: false,
+      directory: true,
+    });
+    if (!selected || typeof selected !== 'string') {
+      return null;
+    }
+    return selected;
+  } catch (err) {
+    console.error('[tauriBridge] Failed to open native workspace folder:', err);
+    return null;
+  }
+}
+
+/**
+ * Scan a workspace directory for Markdown files via the native Rust scanner.
+ */
+export async function scanWorkspaceMarkdownNative(rootPath: string): Promise<WorkspaceState | null> {
+  if (!isTauriApp() || !rootPath) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<RustWorkspaceScanResult>('scan_workspace_markdown', { rootPath });
+    return {
+      rootPath: res.rootPath,
+      rootName: res.rootName,
+      nodes: res.nodes,
+      totalFiles: res.totalFiles,
+      truncated: res.truncated,
+      lastScannedAt: Date.now(),
+      isWebSession: false,
+    };
+  } catch (err) {
+    console.error(`[tauriBridge] Failed to scan workspace "${rootPath}":`, err);
+    return null;
+  }
+}
+
+/**
+ * Read a Markdown file within an authorized workspace root via native Rust path-checked reader.
+ */
+export async function readWorkspaceFileNative(
+  rootPath: string,
+  filePath: string
+): Promise<{ path: string; name: string; content: string } | null> {
+  if (!isTauriApp() || !rootPath || !filePath) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<RustWorkspaceFilePayload>('read_workspace_markdown_file', {
+      rootPath,
+      filePath,
+    });
+  } catch (err) {
+    console.error(`[tauriBridge] Failed to read workspace file "${filePath}":`, err);
+    return null;
+  }
+}
+
+/**
+ * Write updated Markdown content back to an existing local file on disk (Tauri desktop mode).
+ */
+export async function writeMarkdownFileNative(
+  filePath: string,
+  content: string
+): Promise<{ path: string; name: string; content: string } | null> {
+  if (!isTauriApp() || !filePath) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<RustWorkspaceFilePayload>('write_markdown_file', {
+      filePath,
+      content,
+    });
+  } catch (err) {
+    console.error(`[tauriBridge] Failed to write markdown file "${filePath}":`, err);
+    return null;
+  }
+}
+
+// In-memory File cache for browser `<input webkitdirectory>` sessions
+const webWorkspaceFileMap = new Map<string, File>();
+
+export function registerWebWorkspaceFiles(entries: Array<{ relativePath: string; file: File }>): void {
+  webWorkspaceFileMap.clear();
+  for (const entry of entries) {
+    webWorkspaceFileMap.set(entry.relativePath, entry.file);
+  }
+}
+
+export async function readWebWorkspaceFile(
+  relativePath: string
+): Promise<{ path: string; name: string; content: string } | null> {
+  const file = webWorkspaceFileMap.get(relativePath);
+  if (!file) return null;
+  const content = await file.text();
+  return {
+    path: relativePath,
+    name: file.name,
+    content,
+  };
+}
+
+export function clearWebWorkspaceFiles(): void {
+  webWorkspaceFileMap.clear();
 }
 
 /**

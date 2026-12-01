@@ -57,9 +57,12 @@ jobs:
       - name: Create or Reuse Draft Release
         id: release
         uses: actions/github-script@v7
+        env:
+          HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
         with:
           script: |
             const tagName = '${{ steps.resolve_tag.outputs.tag_name }}';
+            const hasAppleSigning = process.env.HAS_APPLE_SIGNING === 'true';
             const { data: releases } = await github.rest.repos.listReleases({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -67,6 +70,15 @@ jobs:
             });
             let release = releases.find((r) => r.tag_name === tagName);
             if (!release) {
+              const macNotice = hasAppleSigning
+                ? '> ✅ **macOS 签名与公证**：本版本 macOS 安装包已完成 Apple Developer ID 签名与 `notarytool` 公证装订，可直接拖拽安装运行。'
+                : [
+                    '> 💡 **macOS 首次打开提示**：当前构建未配置 Apple 开发者公证签名，如遇“已损坏”或“无法验证开发者”提示，可在安装后于终端执行：',
+                    '> ```bash',
+                    '> xattr -cr /Applications/Fox.app',
+                    '> ```',
+                  ].join('\n');
+
               const body = [
                 `## Fox ${tagName}`,
                 '',
@@ -77,10 +89,7 @@ jobs:
                 '- **macOS (Intel 处理器)**：`Fox_*_x64.dmg`',
                 '- **Windows (64-bit)**：`Fox_*_x64-setup.exe`（安装向导）或 `Fox_*_x64_en-US.msi`',
                 '',
-                '> 💡 **macOS 首次打开提示**：目前尚未配置 Apple 开发者公证签名，如遇“已损坏”或“无法验证开发者”提示，可在安装后于终端执行：',
-                '> ```bash',
-                '> xattr -cr /Applications/Fox.app',
-                '> ```',
+                macNotice,
               ].join('\n');
 
               const created = await github.rest.repos.createRelease({
@@ -146,18 +155,80 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm ci
 
+      - name: Prepare Apple Signing & Notarization Credentials
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "${APPLE_CERTIFICATE:-}" ]; then
+            echo "🔐 Apple Developer certificate detected; enabling Hardened Runtime signing."
+            if [ -n "${APPLE_API_KEY_P8:-}" ] && [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; then
+              KEY_FILE="${{ runner.temp }}/AuthKey_${APPLE_API_KEY}.p8"
+              if printf '%s' "$APPLE_API_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
+                printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY_FILE"
+              else
+                printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$KEY_FILE"
+              fi
+              chmod 600 "$KEY_FILE"
+              echo "APPLE_API_KEY_PATH=$KEY_FILE" >> "$GITHUB_ENV"
+              echo "APPLE_NOTARIZED_ENABLED=true" >> "$GITHUB_ENV"
+            elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+              echo "APPLE_NOTARIZED_ENABLED=true" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "ℹ️ APPLE_CERTIFICATE not configured; building unsigned macOS artifacts."
+          fi
+
       - name: Build Tauri App & Upload to Release
         if: needs.create-release.outputs.release_id != ''
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
 
       - name: Build Tauri App (Artifact-only Dispatch)
         if: needs.create-release.outputs.release_id == ''
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npm run tauri build -- ${{ matrix.args }}
+
+      - name: Verify macOS Signature & Notarization Ticket
+        if: runner.os == 'macOS' && env.APPLE_NOTARIZED_ENABLED == 'true'
+        run: |
+          DMG_FILE=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -n 1)
+          if [ -n "$DMG_FILE" ]; then
+            echo "🔍 Verifying signed & notarized DMG: $DMG_FILE"
+            codesign --verify --strict --verbose=2 "$DMG_FILE"
+            xcrun stapler validate "$DMG_FILE"
+            spctl -a -t open --context context:primary-signature -v "$DMG_FILE"
+          fi
+
+      - name: Cleanup Temporary Apple Key
+        if: always() && runner.os == 'macOS'
+        run: rm -f "${{ runner.temp }}"/AuthKey_*.p8
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4

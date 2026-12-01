@@ -34,12 +34,18 @@ Fox is not locked to any provider. It ships with one-click presets for DeepSeek,
 
 **Split workspace** — Zed-style dual-pane layout. Asking a question never disrupts the right-side scroll position. Pixel-level position memory persists across document switches and reloads, with each document maintaining an isolated AI thread.
 
+**Workspace folder tree** — Open any local folder or knowledge vault to browse Markdown files in a collapsible left sidebar tree with instant filtering, reading progress badges, and one-click document switching.
+
+**Lightweight editing & AI Diff/Patch** — Stays in a **read-only sandbox** by default, with an optional `Read-Only / Edit` toggle offering a source + live split-preview editor (`Cmd/Ctrl+S`). Request AI rewrite suggestions from any selection or click `Diff & Apply` on any assistant reply to inspect a line-by-line diff and patch changes back to the source file with one-click undo.
+
 **Multi-action selection** — Select text to surface a floating toolbar: built-in `✨ Explain` · `💡 Analogy` · `🔍 Deep Dive` · `⚡ Code Review` · `➕ Append`, fully extensible with custom user-defined prompt presets (translation, key bullet points, copyediting) in Settings. Unfamiliar terms inside AI replies can be selected again for recursive follow-up.
 
 **Floating TOC & search** — Expandable multi-level outline drawer with live heading sync. `Cmd+F` in-document search with match counter, highlighting, and prev/next navigation.
 
 **Keyboard navigation** — Desktop-grade keyboard shortcuts:
 - `Cmd/Ctrl + O`: Quick open local Markdown file (native desktop dialog or web file picker)
+- `Cmd/Ctrl + Shift + O`: Open a local folder as a workspace
+- `Cmd/Ctrl + Shift + E`: Toggle Workspace sidebar
 - `Cmd/Ctrl + B` or `Cmd/Ctrl + T`: Toggle Table of Contents (TOC) drawer
 - `Cmd/Ctrl + ,`: Open Settings / Preferences
 - `Cmd/Ctrl + L`: Seamless focus on the AI chat input
@@ -106,9 +112,10 @@ npm run dev
 npm run tauri:dev      # development
 npm run tauri:build    # production bundle
 npm run bundle:dmg     # package production macOS .dmg installer
+npm run notarize:macos # sign & notarize macOS app/DMG via xcrun notarytool
 ```
 
-**Tests** — 12 automated cases covering TOC parsing, doc IDs, viewport extraction, storage adapters, shortcuts, image beacon safety, custom prompt presets, Keychain contract, and release manifest parity:
+**Tests** — 17 automated cases covering TOC parsing, doc IDs, viewport extraction, storage adapters, shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, and macOS notarization config:
 
 ```bash
 npm test
@@ -130,6 +137,7 @@ npm test
 
 - [Project Planning Document](docs/Fox_Markdown_AI_伴读工具项目规划书.md) — Full product design, security guidelines, and roadmap
 - [Todo List & Roadmap](docs/TODO.md) — Phase milestones and detailed task checklist
+- [macOS Signing & Notarization Guide](docs/APPLE_NOTARIZATION.md) — Developer ID & `notarytool` setup guide
 
 <br>
 

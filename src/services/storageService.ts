@@ -28,6 +28,8 @@ class MemoryCache {
   confirmedDomains: string[] = [];
   trustedImageDomains: string[] = [];
   promptActions: PromptAction[] = [...DEFAULT_PROMPT_ACTIONS];
+  workspaceRootPath: string | null = null;
+  workspaceOpen: boolean = false;
   docContents: Map<string, string> = new Map();
   docHashes: Map<string, string> = new Map();
   chatMessages: Map<string, ChatMessage[]> = new Map();
@@ -74,6 +76,9 @@ class MemoryCache {
       } else {
         this.promptActions = [...DEFAULT_PROMPT_ACTIONS];
       }
+
+      this.workspaceRootPath = localStorage.getItem('fox_workspace_root_path');
+      this.workspaceOpen = localStorage.getItem('fox_workspace_open') === 'true';
     } catch (e) {
       console.warn('[StorageService] Error during initial sync hydration:', e);
     }
@@ -140,6 +145,34 @@ export class StorageService {
     memory.tocOpen = open;
     localFallback.saveTocOpen(open);
     currentAdapter.saveTocOpen(open).catch(() => {});
+  }
+
+  public static getWorkspaceRootPath(): string | null {
+    return memory.workspaceRootPath;
+  }
+
+  public static saveWorkspaceRootPath(rootPath: string | null): void {
+    memory.workspaceRootPath = rootPath;
+    try {
+      if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+      if (rootPath) {
+        localStorage.setItem('fox_workspace_root_path', rootPath);
+      } else {
+        localStorage.removeItem('fox_workspace_root_path');
+      }
+    } catch {}
+  }
+
+  public static getWorkspaceOpen(): boolean {
+    return memory.workspaceOpen;
+  }
+
+  public static saveWorkspaceOpen(open: boolean): void {
+    memory.workspaceOpen = open;
+    try {
+      if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+      localStorage.setItem('fox_workspace_open', open ? 'true' : 'false');
+    } catch {}
   }
 
   public static getReduceMotion(): boolean {

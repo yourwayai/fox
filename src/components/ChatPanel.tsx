@@ -26,6 +26,7 @@ import {
   Monitor,
   PlusCircle,
   Sparkles,
+  FileDiff,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { FoxMascot } from './FoxMascot';
@@ -66,10 +67,12 @@ const CHAT_MD_COMPONENTS: Components = {
 
 interface ChatMessageBubbleProps {
   message: ChatMessage;
+  precedingQuoteText?: string;
   isCopied: boolean;
   onCopy: (id: string, text: string) => void;
   onRetry: () => void;
   onRegenerate: (messageId: string, targetConfigId?: string) => void;
+  onOpenPatch: (messageId: string, assistantContent: string, quoteText?: string) => void;
   onScrollToQuote: (text: string) => void;
   providerConfigs: ProviderConfig[];
   activeConfigId: string | null;
@@ -82,10 +85,12 @@ interface ChatMessageBubbleProps {
 const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
   ({
     message: m,
+    precedingQuoteText,
     isCopied,
     onCopy,
     onRetry,
     onRegenerate,
+    onOpenPatch,
     onScrollToQuote,
     providerConfigs,
     activeConfigId,
@@ -222,23 +227,37 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onCopy(m.id, m.content)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 hover:text-neutral-700 dark:hover:text-neutral-300"
-                >
-                  {isCopied ? (
-                    <>
-                      <Check className="w-3 h-3 text-emerald-500" />
-                      <span className="text-emerald-500 font-medium">已复制</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>复制</span>
-                    </>
+                <div className="flex items-center gap-2">
+                  {m.status === 'done' && m.content && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPatch(m.id, m.content, precedingQuoteText)}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 font-medium"
+                      title="可视化对比原文差异并一键 Patch 回文档"
+                    >
+                      <FileDiff className="w-3 h-3" />
+                      <span>对比采纳</span>
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onCopy(m.id, m.content)}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 hover:text-neutral-700 dark:hover:text-neutral-300"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-500" />
+                        <span className="text-emerald-500 font-medium">已复制</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>复制</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -276,6 +295,7 @@ export const ChatPanel: React.FC = () => {
   const activeConfigId = useAppStore((s) => s.activeConfigId);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const isWorkspaceOpen = useAppStore((s) => s.isWorkspaceOpen);
 
   const clearMessages = useAppStore((s) => s.clearMessages);
   const setActiveQuote = useAppStore((s) => s.setActiveQuote);
@@ -290,6 +310,14 @@ export const ChatPanel: React.FC = () => {
   const triggerFocusInput = useAppStore((s) => s.triggerFocusInput);
   const scrollToQuote = useAppStore((s) => s.scrollToQuote);
   const dismissContentUpdatedNotice = useAppStore((s) => s.dismissContentUpdatedNotice);
+  const openPatchModal = useAppStore((s) => s.openPatchModal);
+
+  const handleOpenPatchModal = useCallback(
+    (messageId: string, assistantContent: string, quoteText?: string) => {
+      openPatchModal({ messageId, assistantContent, quoteText });
+    },
+    [openPatchModal]
+  );
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -512,7 +540,7 @@ export const ChatPanel: React.FC = () => {
       <div
         data-tauri-drag-region
         className={`h-12 border-b border-neutral-200 dark:border-neutral-800 px-4 ${
-          isTauriApp() ? 'pl-20' : 'pl-4'
+          isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-4'
         } flex items-center justify-between bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
       >
         <FoxMascot
@@ -613,19 +641,32 @@ export const ChatPanel: React.FC = () => {
             </p>
           </div>
         ) : (
-          messages.map((m) => (
-            <ChatMessageBubble
-              key={m.id}
-              message={m}
-              isCopied={copiedId === m.id}
-              onCopy={handleCopy}
-              onRetry={handleRetry}
-              onRegenerate={regenerateAnswer}
-              onScrollToQuote={scrollToQuote}
-              providerConfigs={providerConfigs}
-              activeConfigId={activeConfigId}
-            />
-          ))
+          messages.map((m, idx) => {
+            let precedingQuoteText: string | undefined;
+            if (m.role === 'assistant') {
+              for (let i = idx - 1; i >= 0; i--) {
+                if (messages[i].role === 'user') {
+                  precedingQuoteText = messages[i].quote?.text;
+                  break;
+                }
+              }
+            }
+            return (
+              <ChatMessageBubble
+                key={m.id}
+                message={m}
+                precedingQuoteText={precedingQuoteText}
+                isCopied={copiedId === m.id}
+                onCopy={handleCopy}
+                onRetry={handleRetry}
+                onRegenerate={regenerateAnswer}
+                onOpenPatch={handleOpenPatchModal}
+                onScrollToQuote={scrollToQuote}
+                providerConfigs={providerConfigs}
+                activeConfigId={activeConfigId}
+              />
+            );
+          })
         )}
       </div>
 
@@ -683,6 +724,22 @@ export const ChatPanel: React.FC = () => {
             </div>
             <div className="line-clamp-2 italic text-neutral-600 dark:text-neutral-400 text-[11px]">
               "{activeQuote.text}"
+            </div>
+            <div className="mt-1.5 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  shouldAutoScrollRef.current = true;
+                  void sendQuestion(
+                    '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。'
+                  );
+                }}
+                disabled={isGenerating}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200/70 dark:border-emerald-800/50 transition-colors disabled:opacity-50"
+              >
+                <FileDiff className="w-3 h-3" />
+                <span>生成可采纳的修改建议</span>
+              </button>
             </div>
           </div>
         )}

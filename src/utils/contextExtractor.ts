@@ -44,12 +44,14 @@ export function computeContentHash(content: string): string {
  *   and allows detecting version updates via `contentHash`.
  * - Falls back to contentHash when the document has no top-level heading.
  */
-export function buildDocumentId(fileName: string, content: string): string {
+export function buildDocumentId(fileName: string, content: string, scopePath?: string): string {
   const cleanName = fileName.trim().replace(/\s+/g, '_');
   const h1Match = content.match(/^#\s+(.+)$/m);
-  const identitySeed = h1Match
+  const baseSeed = h1Match
     ? `${cleanName}::${h1Match[1].trim()}`
     : `${cleanName}::${computeContentHash(content).slice(0, 8)}`;
+  const identitySeed =
+    scopePath && scopePath !== fileName ? `${scopePath}::${baseSeed}` : baseSeed;
   return `doc_${cleanName}_${computeContentHash(identitySeed).slice(0, 8)}`;
 }
 

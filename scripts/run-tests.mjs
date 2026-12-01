@@ -54,6 +54,27 @@ async function main() {
       extractImageHostname,
       isImageDomainTrusted,
     } = await server.ssrLoadModule('./src/utils/security.ts');
+    const {
+      isMarkdownFileName,
+      shouldIgnoreWorkspaceDir,
+      buildWorkspaceTreeFromRelativeFiles,
+      filterWorkspaceTree,
+      findAncestorDirsForPath,
+      pickDefaultWorkspaceFile,
+      collectWorkspaceFolderPaths,
+    } = await server.ssrLoadModule('./src/utils/workspaceTree.ts');
+    const {
+      openWorkspaceFolderNative,
+      scanWorkspaceMarkdownNative,
+      readWorkspaceFileNative,
+      writeMarkdownFileNative,
+    } = await server.ssrLoadModule('./src/utils/tauriBridge.ts');
+    const {
+      locatePatchTarget,
+      extractSuggestedReplacement,
+      computeLineDiff,
+      applyPatchToDocument,
+    } = await server.ssrLoadModule('./src/utils/markdownPatch.ts');
 
     // Test 1: TOC parsing
     await test('TOC: extracts headings and ignores code blocks', () => {
@@ -309,6 +330,152 @@ ${'后续内容 '.repeat(100)}
       assert.ok(releaseYml.includes('x86_64-apple-darwin'), 'Release workflow should build macOS Intel');
       assert.ok(releaseYml.includes('windows-latest'), 'Release workflow should build Windows installers');
       assert.ok(releaseYml.includes('tauri-apps/tauri-action'), 'Release workflow should integrate tauri-action');
+    });
+
+    // Test 13: Workspace Folder Tree Builder, Filtering & Ancestor Resolution (Task 9)
+    await test('Workspace: builds sorted Markdown tree, filters nodes, and resolves ancestors', () => {
+      assert.equal(isMarkdownFileName('README.md'), true);
+      assert.equal(isMarkdownFileName('Notes.MARKDOWN'), true);
+      assert.equal(isMarkdownFileName('guide.mdown'), true);
+      assert.equal(isMarkdownFileName('image.png'), false);
+      assert.equal(shouldIgnoreWorkspaceDir('.git'), true);
+      assert.equal(shouldIgnoreWorkspaceDir('node_modules'), true);
+      assert.equal(shouldIgnoreWorkspaceDir('docs'), false);
+
+      const state = buildWorkspaceTreeFromRelativeFiles(
+        [
+          { relativePath: 'README.md', path: 'vault/README.md', size: 120 },
+          { relativePath: 'docs/architecture.md', path: 'vault/docs/architecture.md', size: 420 },
+          { relativePath: 'docs/sub/api.markdown', path: 'vault/docs/sub/api.markdown', size: 300 },
+          { relativePath: 'docs/logo.png', path: 'vault/docs/logo.png', size: 999 },
+          { relativePath: 'node_modules/pkg/README.md', path: 'vault/node_modules/pkg/README.md', size: 50 },
+          { relativePath: '.git/COMMIT_EDITMSG.md', path: 'vault/.git/COMMIT_EDITMSG.md', size: 10 },
+        ],
+        'vault',
+        '/tmp/vault'
+      );
+
+      assert.equal(state.rootName, 'vault');
+      assert.equal(state.totalFiles, 3, 'Only non-ignored Markdown files should be counted');
+      assert.equal(state.nodes.length, 2, 'Should contain docs folder and README.md');
+      assert.equal(state.nodes[0].isDir, true, 'Directories sort before files');
+      assert.equal(state.nodes[0].name, 'docs');
+      assert.equal(state.nodes[1].name, 'README.md');
+
+      const filtered = filterWorkspaceTree(state.nodes, 'api');
+      assert.equal(filtered.length, 1);
+      assert.equal(filtered[0].name, 'docs');
+      assert.equal(filtered[0].children?.[0].name, 'sub');
+      assert.equal(filtered[0].children?.[0].children?.[0].name, 'api.markdown');
+
+      const ancestors = findAncestorDirsForPath(state.nodes, 'vault/docs/sub/api.markdown');
+      assert.deepEqual(ancestors, ['docs', 'docs/sub']);
+
+      const allFolders = collectWorkspaceFolderPaths(state.nodes);
+      assert.deepEqual(allFolders, ['docs', 'docs/sub']);
+
+      const defaultPick = pickDefaultWorkspaceFile(state.nodes);
+      assert.equal(defaultPick?.name, 'README.md');
+
+      // Collision-free document IDs for nested files sharing same filename and H1
+      const idRoot = buildDocumentId('README.md', '# Overview\nbody A', 'README.md');
+      const idDocs = buildDocumentId('README.md', '# Overview\nbody B', 'docs/README.md');
+      assert.notEqual(idRoot, idDocs, 'Nested files with scopePath must produce distinct doc IDs');
+    });
+
+    // Test 14: Workspace Storage Persistence & Non-Tauri Graceful Fallback (Task 9)
+    await test('Workspace: persists workspace preferences and falls back safely outside Tauri', async () => {
+      StorageService.saveWorkspaceRootPath('/Users/demo/notes');
+      assert.equal(StorageService.getWorkspaceRootPath(), '/Users/demo/notes');
+      StorageService.saveWorkspaceOpen(true);
+      assert.equal(StorageService.getWorkspaceOpen(), true);
+      StorageService.saveWorkspaceRootPath(null);
+      assert.equal(StorageService.getWorkspaceRootPath(), null);
+
+      const picked = await openWorkspaceFolderNative();
+      assert.equal(picked, null, 'openWorkspaceFolderNative returns null outside Tauri');
+      const scanned = await scanWorkspaceMarkdownNative('/tmp/nonexistent');
+      assert.equal(scanned, null, 'scanWorkspaceMarkdownNative returns null outside Tauri');
+      const fileContent = await readWorkspaceFileNative('/tmp', '/tmp/a.md');
+      assert.equal(fileContent, null, 'readWorkspaceFileNative returns null outside Tauri');
+    });
+
+    // Test 15: Markdown Diff & Patch Engine (Task 10)
+    await test('Diff & Patch: aligns rendered quotes to Markdown source, computes LCS diff, and applies patches', () => {
+      const sourceDoc = [
+        '# 标题',
+        '',
+        'Fox 是专为 **技术阅读** 与 [概念深剖](https://example.com) 设计的工具。',
+        '保留这一行不变。',
+      ].join('\n');
+
+      // Rendered selection lacks bold/link syntax
+      const renderedQuote = 'Fox 是专为 技术阅读 与 概念深剖 设计的工具。';
+      const target = locatePatchTarget(sourceDoc, renderedQuote);
+      assert.ok(target, 'Should locate raw Markdown line even when bold/link syntax is stripped');
+      assert.equal(target.startLine, 3);
+      assert.equal(target.endLine, 3);
+      assert.ok(target.matchedText.includes('**技术阅读**'));
+
+      const aiReply = [
+        '这里是优化后的版本：',
+        '',
+        '```markdown',
+        'Fox 是专为 **深度技术阅读** 与 **结构化概念剖析** 设计的伴读工具。',
+        '```',
+        '',
+        '改动说明：表述更凝练。',
+      ].join('\n');
+
+      const extracted = extractSuggestedReplacement(aiReply);
+      assert.equal(extracted.source, 'code_block');
+      assert.equal(
+        extracted.suggestedText,
+        'Fox 是专为 **深度技术阅读** 与 **结构化概念剖析** 设计的伴读工具。'
+      );
+
+      const diff = computeLineDiff(target.matchedText, extracted.suggestedText);
+      assert.equal(diff.removedCount, 1);
+      assert.equal(diff.addedCount, 1);
+
+      const patched = applyPatchToDocument(sourceDoc, target, extracted.suggestedText);
+      assert.ok(patched.includes('**深度技术阅读**'));
+      assert.ok(patched.includes('# 标题'));
+      assert.ok(patched.includes('保留这一行不变。'));
+    });
+
+    // Test 16: Write-Back Native Bridge Safe Fallback (Task 10)
+    await test('Edit & Patch: writeMarkdownFileNative safely falls back outside Tauri', async () => {
+      const writeRes = await writeMarkdownFileNative('/tmp/sample.md', '# Hello');
+      assert.equal(writeRes, null, 'writeMarkdownFileNative returns null outside Tauri');
+    });
+
+    // Test 17: Apple Developer Signing & Notarization Contract (Task 11)
+    await test('Notarization: verifies macOS Hardened Runtime, Entitlements, scripts, and release workflow', () => {
+      const root = process.cwd();
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+      const tauriConf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf-8'));
+
+      assert.ok(pkg.scripts?.['notarize:macos'], 'package.json should define notarize:macos script');
+      assert.equal(tauriConf.bundle?.macOS?.hardenedRuntime, true, 'macOS Hardened Runtime must be enabled');
+      assert.equal(tauriConf.bundle?.macOS?.entitlements, 'Entitlements.plist', 'macOS entitlements must reference Entitlements.plist');
+
+      const entitlementsPath = path.join(root, 'src-tauri', 'Entitlements.plist');
+      assert.ok(fs.existsSync(entitlementsPath), 'src-tauri/Entitlements.plist must exist');
+      const plistXml = fs.readFileSync(entitlementsPath, 'utf-8');
+      assert.ok(plistXml.includes('<plist version="1.0">'), 'Entitlements.plist must be valid plist XML');
+
+      const notarizeScriptPath = path.join(root, 'scripts', 'notarize-macos.mjs');
+      assert.ok(fs.existsSync(notarizeScriptPath), 'scripts/notarize-macos.mjs must exist');
+      const notarizeScript = fs.readFileSync(notarizeScriptPath, 'utf-8');
+      assert.ok(notarizeScript.includes('notarytool'), 'notarize-macos.mjs must invoke notarytool');
+      assert.ok(notarizeScript.includes('stapler'), 'notarize-macos.mjs must staple notarization ticket');
+
+      const releaseYml = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf-8');
+      assert.ok(releaseYml.includes('APPLE_CERTIFICATE'), 'release.yml must wire APPLE_CERTIFICATE');
+      assert.ok(releaseYml.includes('APPLE_API_KEY_PATH'), 'release.yml must prepare APPLE_API_KEY_PATH');
+      assert.ok(releaseYml.includes('xcrun stapler validate'), 'release.yml must validate notarized DMG');
+      assert.ok(releaseYml.includes('spctl -a'), 'release.yml must verify Gatekeeper acceptance');
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);

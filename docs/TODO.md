@@ -8,7 +8,7 @@
 | :--- | :--- | :---: | :---: | :---: |
 | **Phase A** | 生产可用与交付闭环（Task 1 ~ 4） | 4 / 4 | **100%** | ✅ **已全部完成** |
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
-| **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 0 / 3 | **0%** | 📋 长期候选池 |
+| **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 
 ---
 
@@ -76,12 +76,30 @@
 
 对应规划书 V0.3 / V1.0 远期规划。
 
-- [ ] **9. 本地文件夹 / 知识库工作区浏览（Workspace Folder）**
+- [x] **9. 本地文件夹 / 知识库工作区浏览（Workspace Folder）**
   - **目标**：支持“打开文件夹”，在左侧侧边栏或大纲抽屉以树形结构列出目录内所有 Markdown 文件，支持一键切换。
-- [ ] **10. 双向轻量编辑与 AI 修改建议采纳**
+  - **结果**：
+    - 在 Rust 后端（`src-tauri/src/lib.rs`）新增 `scan_workspace_markdown` 与 `read_workspace_markdown_file` 原生命令：自动过滤 `.git`/`node_modules`/`target` 等目录与非 Markdown 文件，防符号链接环路与路径越界（`canonicalize` + `starts_with` 校验），并通过 `cargo test` 单元测试验证。
+    - 前端新增 `src/utils/workspaceTree.ts` 纯函数树构建/过滤/祖先目录定位工具与 `src/components/WorkspaceSidebar.tsx` 可折叠左侧工作区侧边栏：支持文件过滤、全部展开/折叠、自动定位并展开当前文档所在目录、阅读进度指示、一键切换文档与保留独立会话历史，同时适配 Web 端 `webkitdirectory` 文件夹选择。
+    - 接入全局快捷键 `Cmd/Ctrl + Shift + O`（打开文件夹）与 `Cmd/Ctrl + Shift + E`（展开/收起工作区侧边栏），桌面端自动记忆并恢复上次工作区路径。
+    - 自动化测试网扩展至 14 项全通过。
+  - **涉及文件**：`src-tauri/src/lib.rs` · `src/types/index.ts` · `src/utils/workspaceTree.ts` · `src/utils/contextExtractor.ts` · `src/utils/tauriBridge.ts` · `src/services/storageService.ts` · `src/store/useAppStore.ts` · `src/components/WorkspaceSidebar.tsx` · `src/components/MarkdownReader.tsx` · `src/components/ChatPanel.tsx` · `src/App.tsx` · `scripts/run-tests.mjs`
+- [x] **10. 双向轻量编辑与 AI 修改建议采纳**
   - **目标**：在坚持默认“只读沙箱”的前提下，提供可选的编辑开关；AI 提供改进意见时支持可视化差异（Diff）并一键 Patch 回源文件。
-- [ ] **11. 苹果开发者签名与公证（Apple Developer Notarization）**
+  - **结果**：
+    - 在坚持默认 **只读沙箱** 的前提下，于阅读器顶栏新增可选「只读 / 编辑」模式切换开关，提供纯源码与双栏实时预览编辑模式（支持 `Tab` 缩进、`Cmd/Ctrl+S` 保存与导出 `.md`）。
+    - 新增 `src/utils/markdownPatch.ts` 差异对比与锚点对齐引擎：支持将浏览选区渲染文本反向对齐回原始 Markdown 语法行（含加粗/链接/标题等格式容错）、从 AI 回复提取 ```markdown 建议块、计算合并与双栏 LCS 行级 Diff 并精准应用 Patch。
+    - 新增 `src/components/DiffPatchModal.tsx` 可视化差异确认弹窗（支持合并视图/双栏对照、原文区间或全文替换切换、微调建议内容、放入编辑草稿或一键 Patch 写回源文件，并支持写回后一键撤销上次 Patch）。
+    - 在 Rust 后端（`src-tauri/src/lib.rs`）新增 `write_markdown_file` 安全写回命令（校验常规 Markdown 文件与 10 MB 大小上限），并通过 `cargo test` 验证；前端测试套件扩充至 16 项全通过。
+  - **涉及文件**：`src-tauri/src/lib.rs` · `src/utils/markdownPatch.ts` · `src/utils/tauriBridge.ts` · `src/store/useAppStore.ts` · `src/components/DiffPatchModal.tsx` · `src/components/MarkdownReader.tsx` · `src/components/ChatPanel.tsx` · `src/App.tsx` · `scripts/run-tests.mjs`
+- [x] **11. 苹果开发者签名与公证（Apple Developer Notarization）**
   - **目标**：配置正式的 Apple 开发者证书与 `notarytool` 自动化公证，消除 macOS 第三方软件安全拦截。
+  - **结果**：
+    - 在 `src-tauri/tauri.conf.json` 与 `src-tauri/Entitlements.plist` 中配置 `bundle.macOS`（启用 `hardenedRuntime: true`、`minimumSystemVersion: "10.15"` 与 `Entitlements.plist`），并通过 `plutil -lint` 校验。
+    - 新增 `scripts/notarize-macos.mjs`（`npm run notarize:macos`）与升级 `scripts/make-dmg.mjs`：支持本地 Developer ID 深层签名、`xcrun notarytool submit --wait` 公证、`xcrun stapler staple` 装订与 `spctl` Gatekeeper 验证（提供 `--dry-run` 与 `--verify-only` 模式）。
+    - 在 `.github/workflows/release.yml` 集成苹果证书导入、App Store Connect API Key（`.p8`）或 Apple ID 双模式 `notarytool` 公证及产物 Gatekeeper 校验，并在未配置 Secrets 时自动优雅降级为未签名构建。
+    - 新增 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 完整配置指南，并在自动化测试网新增 **Test 17** 校验签名与公证配置契约。
+  - **涉及文件**：`src-tauri/tauri.conf.json` · `src-tauri/Entitlements.plist` · `scripts/notarize-macos.mjs` · `scripts/make-dmg.mjs` · `package.json` · `.github/workflows/release.yml` · `docs/APPLE_NOTARIZATION.md` · `scripts/run-tests.mjs`
 
 ---
 

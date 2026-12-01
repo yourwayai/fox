@@ -10,11 +10,30 @@ import {
   ThemeMode,
   PromptActionType,
   PromptAction,
+  WorkspaceNode,
+  WorkspaceState,
 } from '../types';
 import { StorageService } from '../services/storageService';
 import { AIService } from '../services/aiService';
 import { computeContentHash, getPresetPrompt, buildDocumentId } from '../utils/contextExtractor';
-import { isTauriApp, openMarkdownFileNative, readMarkdownFileFromPath } from '../utils/tauriBridge';
+import {
+  buildWorkspaceTreeFromRelativeFiles,
+  pickDefaultWorkspaceFile,
+  isMarkdownFileName,
+  shouldIgnoreWorkspaceDir,
+} from '../utils/workspaceTree';
+import {
+  isTauriApp,
+  openMarkdownFileNative,
+  readMarkdownFileFromPath,
+  openWorkspaceFolderNative,
+  scanWorkspaceMarkdownNative,
+  readWorkspaceFileNative,
+  writeMarkdownFileNative,
+  registerWebWorkspaceFiles,
+  readWebWorkspaceFile,
+  clearWebWorkspaceFiles,
+} from '../utils/tauriBridge';
 
 interface SendQuestionOptions {
   quoteOverride?: SelectionContext | null;
@@ -108,6 +127,51 @@ interface AppState {
   setTheme: (theme: ThemeMode) => void;
   isTocOpen: boolean;
   setIsTocOpen: (open: boolean) => void;
+
+  // Workspace Folder (Phase C Task 9)
+  workspace: WorkspaceState | null;
+  isWorkspaceOpen: boolean;
+  isWorkspaceLoading: boolean;
+  workspaceError: string | null;
+  openFolderSignal: number;
+  setIsWorkspaceOpen: (open: boolean) => void;
+  triggerOpenFolder: () => void;
+  openNativeWorkspaceFolder: () => Promise<void>;
+  loadWebWorkspaceFiles: (fileList: FileList) => Promise<void>;
+  refreshWorkspace: () => Promise<void>;
+  closeWorkspace: () => void;
+  openWorkspaceFile: (node: WorkspaceNode) => Promise<void>;
+
+  // Lightweight Edit Mode & AI Diff/Patch (Phase C Task 10)
+  isEditMode: boolean;
+  editDraftContent: string;
+  isSavingEdit: boolean;
+  editSaveNotice: string | null;
+  lastPrePatchSnapshot: {
+    docId: string;
+    content: string;
+    writtenToDisk: boolean;
+  } | null;
+  pendingPatchModal: {
+    messageId: string;
+    assistantContent: string;
+    quoteText?: string;
+  } | null;
+  setIsEditMode: (edit: boolean) => void;
+  setEditDraftContent: (content: string) => void;
+  clearEditSaveNotice: () => void;
+  saveDocumentContent: (
+    newContent: string,
+    options?: { fromPatch?: boolean }
+  ) => Promise<{ ok: boolean; writtenToDisk: boolean; message: string }>;
+  openPatchModal: (payload: {
+    messageId: string;
+    assistantContent: string;
+    quoteText?: string;
+  }) => void;
+  closePatchModal: () => void;
+  undoLastPatch: () => Promise<void>;
+  dismissLastPatchBanner: () => void;
 }
 
 let scrollPersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -160,6 +224,9 @@ export const useAppStore = create<AppState>((set, get) => {
   const initialReduceMotion = StorageService.getReduceMotion();
   const initialTheme = StorageService.getTheme();
   const initialTocOpen = StorageService.getTocOpen();
+  const initialWorkspaceOpen = isTauriApp()
+    ? Boolean(StorageService.getWorkspaceRootPath() && StorageService.getWorkspaceOpen())
+    : false;
 
   // Apply initial theme immediately to prevent flashing
   applyThemeToDocument(initialTheme);
@@ -203,9 +270,17 @@ export const useAppStore = create<AppState>((set, get) => {
           contentUpdatedNotice: false,
           activeQuote: null,
           docScopeMode: 'full_doc',
+          isEditMode: false,
+          editDraftContent: '',
+          editSaveNotice: null,
+          pendingPatchModal: null,
+          lastPrePatchSnapshot: null,
         });
         return;
       }
+
+      const prevDocId = get().activeDocument?.id;
+      const isSwitchingDoc = prevDocId !== doc.id;
 
       const contentHash = doc.contentHash || computeContentHash(doc.content);
       const previousHash = StorageService.getDocHash(doc.id);
@@ -235,6 +310,15 @@ export const useAppStore = create<AppState>((set, get) => {
         contentUpdatedNotice: hasVersionChanged,
         activeQuote: null,
         docScopeMode: 'full_doc',
+        ...(isSwitchingDoc
+          ? {
+              isEditMode: false,
+              editDraftContent: updatedDoc.content,
+              editSaveNotice: null,
+              pendingPatchModal: null,
+              lastPrePatchSnapshot: null,
+            }
+          : {}),
       });
 
       if (saveToRecent) {
@@ -777,10 +861,301 @@ export const useAppStore = create<AppState>((set, get) => {
       StorageService.saveTocOpen(open);
       set({ isTocOpen: open });
     },
+
+    workspace: null,
+    isWorkspaceOpen: initialWorkspaceOpen,
+    isWorkspaceLoading: false,
+    workspaceError: null,
+    openFolderSignal: 0,
+
+    setIsWorkspaceOpen: (open) => {
+      StorageService.saveWorkspaceOpen(open);
+      set({ isWorkspaceOpen: open });
+    },
+
+    triggerOpenFolder: () => {
+      if (isTauriApp()) {
+        void get().openNativeWorkspaceFolder();
+      } else {
+        set((s) => ({ openFolderSignal: s.openFolderSignal + 1 }));
+      }
+    },
+
+    openNativeWorkspaceFolder: async () => {
+      if (!isTauriApp()) return;
+      const folderPath = await openWorkspaceFolderNative();
+      if (!folderPath) return;
+
+      set({ isWorkspaceLoading: true, workspaceError: null });
+      const scanned = await scanWorkspaceMarkdownNative(folderPath);
+      if (!scanned) {
+        set({
+          isWorkspaceLoading: false,
+          workspaceError: '扫描文件夹失败，请确认目录权限后重试。',
+        });
+        return;
+      }
+
+      clearWebWorkspaceFiles();
+      StorageService.saveWorkspaceRootPath(scanned.rootPath);
+      StorageService.saveWorkspaceOpen(true);
+      set({
+        workspace: scanned,
+        isWorkspaceOpen: true,
+        isWorkspaceLoading: false,
+        workspaceError: null,
+      });
+
+      const currentDoc = get().activeDocument;
+      if (!currentDoc || currentDoc.id === 'sample_readme') {
+        const defaultFile = pickDefaultWorkspaceFile(scanned.nodes);
+        if (defaultFile) {
+          await get().openWorkspaceFile(defaultFile);
+        }
+      }
+    },
+
+    loadWebWorkspaceFiles: async (fileList: FileList) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      set({ isWorkspaceLoading: true, workspaceError: null });
+
+      const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || files[0].name;
+      const rootName = firstRel.split('/')[0] || '工作区文件夹';
+
+      const entries: Array<{ relativePath: string; path: string; size?: number }> = [];
+      const cacheEntries: Array<{ relativePath: string; file: File }> = [];
+
+      for (const file of files) {
+        const rawRel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const parts = rawRel.replace(/\\/g, '/').split('/').filter(Boolean);
+        const relWithoutRoot = parts.length > 1 ? parts.slice(1).join('/') : parts[0];
+        if (!relWithoutRoot) continue;
+        if (!isMarkdownFileName(file.name)) continue;
+        if (parts.slice(1, -1).some((seg) => shouldIgnoreWorkspaceDir(seg))) continue;
+
+        entries.push({
+          relativePath: relWithoutRoot,
+          path: rawRel,
+          size: file.size,
+        });
+        cacheEntries.push({
+          relativePath: relWithoutRoot,
+          file,
+        });
+      }
+
+      registerWebWorkspaceFiles(cacheEntries);
+      const workspaceState = buildWorkspaceTreeFromRelativeFiles(entries, rootName, rootName, true);
+
+      StorageService.saveWorkspaceRootPath(null);
+      StorageService.saveWorkspaceOpen(true);
+      set({
+        workspace: workspaceState,
+        isWorkspaceOpen: true,
+        isWorkspaceLoading: false,
+        workspaceError: null,
+      });
+
+      const currentDoc = get().activeDocument;
+      if (!currentDoc || currentDoc.id === 'sample_readme') {
+        const defaultFile = pickDefaultWorkspaceFile(workspaceState.nodes);
+        if (defaultFile) {
+          await get().openWorkspaceFile(defaultFile);
+        }
+      }
+    },
+
+    refreshWorkspace: async () => {
+      const ws = get().workspace;
+      if (!ws) return;
+      if (ws.isWebSession || !isTauriApp()) {
+        get().triggerOpenFolder();
+        return;
+      }
+
+      set({ isWorkspaceLoading: true, workspaceError: null });
+      const scanned = await scanWorkspaceMarkdownNative(ws.rootPath);
+      if (!scanned) {
+        set({
+          isWorkspaceLoading: false,
+          workspaceError: '刷新工作区失败，原目录可能已被移动或删除。',
+        });
+        return;
+      }
+
+      set({
+        workspace: scanned,
+        isWorkspaceLoading: false,
+        workspaceError: null,
+      });
+    },
+
+    closeWorkspace: () => {
+      clearWebWorkspaceFiles();
+      StorageService.saveWorkspaceRootPath(null);
+      StorageService.saveWorkspaceOpen(false);
+      set({
+        workspace: null,
+        isWorkspaceOpen: false,
+        workspaceError: null,
+      });
+    },
+
+    openWorkspaceFile: async (node: WorkspaceNode) => {
+      if (node.isDir) return;
+      const ws = get().workspace;
+
+      let loaded: { path: string; name: string; content: string } | null = null;
+      if (ws?.isWebSession || !isTauriApp()) {
+        loaded = await readWebWorkspaceFile(node.relativePath);
+      } else if (ws) {
+        loaded = await readWorkspaceFileNative(ws.rootPath, node.path);
+      }
+
+      if (!loaded) {
+        set({ workspaceError: `无法读取文件 "${node.name}"，请确认文件仍然存在。` });
+        return;
+      }
+
+      set({ workspaceError: null });
+      const contentHash = computeContentHash(loaded.content);
+      const docId = buildDocumentId(loaded.name, loaded.content, node.relativePath);
+      get().setActiveDocument(
+        {
+          id: docId,
+          name: loaded.name,
+          filePath: loaded.path,
+          content: loaded.content,
+          contentHash,
+          scrollProgress: 0,
+          scrollTop: 0,
+        },
+        true
+      );
+    },
+
+    // Lightweight Edit Mode & AI Diff/Patch (Phase C Task 10)
+    isEditMode: false,
+    editDraftContent: '',
+    isSavingEdit: false,
+    editSaveNotice: null,
+    lastPrePatchSnapshot: null,
+    pendingPatchModal: null,
+
+    setIsEditMode: (edit) => {
+      if (edit) {
+        const currentContent = get().activeDocument?.content || '';
+        set({
+          isEditMode: true,
+          editDraftContent: currentContent,
+          editSaveNotice: null,
+        });
+      } else {
+        set({
+          isEditMode: false,
+          editSaveNotice: null,
+        });
+      }
+    },
+
+    setEditDraftContent: (content) => set({ editDraftContent: content }),
+    clearEditSaveNotice: () => set({ editSaveNotice: null }),
+
+    saveDocumentContent: async (newContent, options) => {
+      const state = get();
+      const doc = state.activeDocument;
+      if (!doc) {
+        return { ok: false, writtenToDisk: false, message: '当前未打开任何文档' };
+      }
+
+      const previousContent = doc.content;
+      set({ isSavingEdit: true, editSaveNotice: null });
+
+      let writtenToDisk = false;
+      if (isTauriApp() && doc.filePath) {
+        const res = await writeMarkdownFileNative(doc.filePath, newContent);
+        if (!res) {
+          set({
+            isSavingEdit: false,
+            editSaveNotice: '写回本地源文件失败，请检查文件是否存在或权限是否受限。',
+          });
+          return {
+            ok: false,
+            writtenToDisk: false,
+            message: '写回本地源文件失败，请检查文件是否存在或权限是否受限。',
+          };
+        }
+        writtenToDisk = true;
+      }
+
+      const nextHash = computeContentHash(newContent);
+      const updatedDoc: ActiveDocument = {
+        ...doc,
+        content: newContent,
+        contentHash: nextHash,
+      };
+
+      const meta: RecentDocumentMeta = {
+        id: updatedDoc.id,
+        name: updatedDoc.name,
+        filePath: updatedDoc.filePath,
+        contentHash: nextHash,
+        lastOpenedAt: Date.now(),
+        scrollProgress: state.readingProgress,
+        scrollTop: state.readingScrollTop,
+        contentPreview: newContent.slice(0, 100),
+      };
+      StorageService.saveDocHash(updatedDoc.id, nextHash);
+      StorageService.saveRecentDoc(meta, newContent);
+
+      const message = writtenToDisk
+        ? '已保存并写入本地源文件'
+        : '已更新当前文档视图（非本地磁盘路径，可点击导出保存 .md）';
+
+      set({
+        activeDocument: updatedDoc,
+        editDraftContent: newContent,
+        recentDocs: StorageService.getRecentDocs(),
+        isSavingEdit: false,
+        contentUpdatedNotice: false,
+        editSaveNotice: message,
+        lastPrePatchSnapshot: options?.fromPatch
+          ? {
+              docId: updatedDoc.id,
+              content: previousContent,
+              writtenToDisk,
+            }
+          : state.lastPrePatchSnapshot,
+      });
+
+      return { ok: true, writtenToDisk, message };
+    },
+
+    openPatchModal: (payload) => set({ pendingPatchModal: payload }),
+    closePatchModal: () => set({ pendingPatchModal: null }),
+
+    undoLastPatch: async () => {
+      const snap = get().lastPrePatchSnapshot;
+      const doc = get().activeDocument;
+      if (!snap || !doc || snap.docId !== doc.id) return;
+
+      await get().saveDocumentContent(snap.content, { fromPatch: false });
+      set({
+        lastPrePatchSnapshot: null,
+        editSaveNotice: snap.writtenToDisk
+          ? '已撤销上次 Patch 并恢复本地源文件'
+          : '已撤销上次 Patch 并恢复原文档内容',
+      });
+    },
+
+    dismissLastPatchBanner: () => set({ lastPrePatchSnapshot: null }),
   };
 });
 
 // In desktop environment, asynchronously hydrate real API keys from OS Keychain
+// and restore previously opened workspace folder if still accessible.
 StorageService.waitForInit().then(() => {
   StorageService.hydrateSecureCredentials()
     .then((updated) => {
@@ -792,5 +1167,33 @@ StorageService.waitForInit().then(() => {
     .catch((err) => {
       console.warn('[useAppStore] Failed to hydrate Keychain credentials:', err);
     });
+
+  if (isTauriApp()) {
+    const savedWorkspaceRoot = StorageService.getWorkspaceRootPath();
+    if (savedWorkspaceRoot) {
+      useAppStore.setState({ isWorkspaceLoading: true });
+      scanWorkspaceMarkdownNative(savedWorkspaceRoot)
+        .then((scanned) => {
+          if (scanned) {
+            useAppStore.setState({
+              workspace: scanned,
+              isWorkspaceLoading: false,
+              workspaceError: null,
+            });
+          } else {
+            StorageService.saveWorkspaceRootPath(null);
+            StorageService.saveWorkspaceOpen(false);
+            useAppStore.setState({
+              workspace: null,
+              isWorkspaceOpen: false,
+              isWorkspaceLoading: false,
+            });
+          }
+        })
+        .catch(() => {
+          useAppStore.setState({ isWorkspaceLoading: false });
+        });
+    }
+  }
 });
 
