@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="LICENSE">MIT License</a>
+  <a href="https://foxai.app.tc/"><strong>🌐 在线体验</strong></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md">简体中文</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="LICENSE">MIT License</a>
 </p>
 
 <br>
@@ -94,6 +94,8 @@ Fox 不绑定任何服务商。内置 DeepSeek、OpenAI 和本地 Ollama 三套�
 <br>
 
 ## 快速开始
+
+> 🌐 **在线体验（免安装）**：[https://foxai.app.tc/](https://foxai.app.tc/) — 打开浏览器即可使用，API Key 仅存本地，直连你配置的模型服务端点。
 
 ```bash
 git clone https://github.com/yourwayai/fox.git

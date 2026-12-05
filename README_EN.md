@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">简体中文</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="LICENSE">MIT License</a>
+  <a href="https://foxai.app.tc/"><strong>🌐 Live Demo</strong></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README.md">简体中文</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="README_EN.md">English</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="LICENSE">MIT License</a>
 </p>
 
 <br>
@@ -94,6 +94,8 @@ A full-vector SVG fox companion. Its tail rises from -6° to +12° as reading pr
 <br>
 
 ## Quickstart
+
+> 🌐 **Try Online (No Install)**: [https://foxai.app.tc/](https://foxai.app.tc/) — runs directly in your browser; API keys stay local and requests go straight to your configured endpoint.
 
 ```bash
 git clone https://github.com/yourwayai/fox.git

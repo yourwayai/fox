@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://foxai.app.tc/",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
