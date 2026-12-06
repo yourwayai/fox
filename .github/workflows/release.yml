@@ -168,6 +168,7 @@ jobs:
         run: |
           if [ -n "${APPLE_CERTIFICATE:-}" ]; then
             echo "🔐 Apple Developer certificate detected; enabling Hardened Runtime signing."
+            echo "APPLE_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
             if [ -n "${APPLE_API_KEY_P8:-}" ] && [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; then
               KEY_FILE="${{ runner.temp }}/AuthKey_${APPLE_API_KEY}.p8"
               if printf '%s' "$APPLE_API_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
@@ -186,7 +187,7 @@ jobs:
           fi
 
       - name: Build Tauri App & Upload to Release
-        if: needs.create-release.outputs.release_id != ''
+        if: needs.create-release.outputs.release_id != '' && (runner.os != 'macOS' || env.APPLE_SIGNING_ENABLED == 'true')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -202,8 +203,17 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
 
+      - name: Build Unsigned macOS App & Upload to Release
+        if: needs.create-release.outputs.release_id != '' && runner.os == 'macOS' && env.APPLE_SIGNING_ENABLED != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: ${{ matrix.args }}
+
       - name: Build Tauri App (Artifact-only Dispatch)
-        if: needs.create-release.outputs.release_id == ''
+        if: needs.create-release.outputs.release_id == '' && (runner.os != 'macOS' || env.APPLE_SIGNING_ENABLED == 'true')
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -213,6 +223,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npm run tauri build -- ${{ matrix.args }}
+
+      - name: Build Unsigned macOS App (Artifact-only Dispatch)
+        if: needs.create-release.outputs.release_id == '' && runner.os == 'macOS' && env.APPLE_SIGNING_ENABLED != 'true'
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: Verify macOS Signature & Notarization Ticket
