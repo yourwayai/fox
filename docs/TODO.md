@@ -9,6 +9,7 @@
 | **Phase A** | 生产可用与交付闭环（Task 1 ~ 4） | 4 / 4 | **100%** | ✅ **已全部完成** |
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
+| **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
 
 ---
 
@@ -103,6 +104,42 @@
 
 ---
 
+## 阶段四：发布验收、线上回归与用户验证（Phase D · 持续进行）
+
+对应规划书第九章验收标准（9.1～9.4）与 `v0.2.0` 发布后实测打磨。
+
+- [x] **12. Fox `v0.2.0` 多平台正式发布与线上回归测试（规划书 9.1～9.3）**
+  - **目标**：完成包含 Phase C 全部特性的 `v0.2.0` 正式发版，并对线上 Web 部署（`https://foxai.app.tc/`）与安装包开展端到端及安全红线回归。
+  - **结果**：
+    - 版本号统一升级至 `0.2.0`（`bd1120a`）并修复无 Apple 证书时 CI 打包失败问题（`b8d4d5e`）；GitHub Release `v0.2.0` 已正式发布（6 个 macOS/Windows 安装产物探测均返回 HTTP 200）。
+    - 在真实浏览器完成 `https://foxai.app.tc/` 回归：验证 KaTeX、Mermaid、大纲跳转、正文搜索、选区指令与发送预览、持久化恢复、API Key 脱敏、首次外发域名确认、401 鉴权错误提示、`RemoteImageGate` 图片信标拦截及 XSS/`javascript:` 防护，零控制台报错；记录 5 项视觉/布局发现。
+  - **涉及文件**：`.github/workflows/release.yml` · `docs/REGRESSION_TEST_REPORT_v0.2.0.md`
+
+- [x] **13. 线上回归 P1 视觉与交互缺陷修复**
+  - **目标**：在邀请外部用户验证前，优先修复回归测试中发现的 2 项 P1 体验问题。
+  - **结果**：
+    - 修复浅色模式下高亮代码块非 token 文字对比度极低问题（`CodeBlock.tsx` 补充 `text-neutral-200`）。
+    - 修复划选浮动工具条文字竖向折行及右边界裁切问题：拆分 `-translate-x-1/2` 与 `.fox-pop-in` 动画层，在 `contextExtractor.ts` 新增 `clampFloatingToolbarX` 视口边界钳制，统一为 `MarkdownReader` 与 `ChatPanel` 浮动工具条增加 `w-max` 与 `whitespace-nowrap`。
+    - 自动化测试套件扩展至 **Test 18**（18/18 全通过）并经 `vite preview` 真实浏览器截图复核后推送至 `origin/main`（`8858107`）。
+  - **涉及文件**：`src/components/CodeBlock.tsx` · `src/utils/contextExtractor.ts` · `src/components/MarkdownReader.tsx` · `src/components/ChatPanel.tsx` · `scripts/run-tests.mjs`
+
+- [ ] **14. 规划书 9.4 节「用户验证」实地访谈与反馈汇总**
+  - **目标**：邀请 5～10 名目标用户完成真实阅读任务，通过访谈与零遥测自愿问卷验证核心伴读价值与 Fox 动效接受度。
+  - **当前进展**：
+    - ✅ 已交付完整执行方案与材料：[USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md)（招募画像配比、5 步任务卡、观察记录表、6 维自愿问卷及验收门槛）与标准化测试样本 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md)（`791a86a`）。
+    - ⏳ **待办**：确认 `8858107` 已同步部署至 `https://foxai.app.tc/` 后，招募 5～10 名覆盖开发者/学生/知识工作者的受测者开展真实阅读测试并填写汇总评分表。
+  - **涉及文件**：`docs/USER_VALIDATION_9.4.md` · `docs/USER_VALIDATION_SAMPLE.md`
+
+- [ ] **15. 线上回归 P2 布局打磨与正式签名发布（v0.2.1 候选）**
+  - **目标**：解决回归测试中发现的 3 项中低优先级窄屏布局问题，并补齐 macOS 正式公证凭据。
+  - **待办清单**：
+    - [ ] 优化 `ChatPanel` 顶栏在生成对话出现「导出」「清空」图标后与 `FoxMascot` / 模型胶囊的重叠问题（`src/components/ChatPanel.tsx`）。
+    - [ ] 优化「工作区侧边栏 + 双栏编辑预览」同时展开时 `MarkdownReader` 顶栏 `编辑中` 与 `工作区` 按钮的微重叠（`src/components/MarkdownReader.tsx`）。
+    - [ ] 改善 `390×844` 移动端窄屏体验（如 `<768px` 单栏 Tab 切换或宽屏引导横幅，及 `RemoteImageGate` 按钮 `flex-wrap`）。
+    - [ ] （可选）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布免 `xattr` 命令提示的正式公证版 macOS 安装包。
+
+---
+
 ## 📊 当前已完成里程碑速查
 
 - [x] **P0 缺陷根治**：选区 `[解释]` 流式直发、`react-markdown` v9 行内代码修复、模式 B 视口章节提取
@@ -111,4 +148,4 @@
 - [x] **交互与安全**：单条 `[换模型重答]`、首次外部域名确认弹窗、导出 Markdown 笔记
 - [x] **Fox 矢量吉祥物**：原生 SVG 渲染、尾巴旋转映射阅读进度、耳朵状态映射、减弱动画模式
 - [x] **桌面化底座**：Tauri 2 配置、CORS-free 原生网络、本地相对图片解析、文件关联与 Finder 参数
-- [x] **质量与规范**：`npm test` 自动化测试网（12/12）、CI 构建校验与多平台自动发版流水线、MIT 开源协议、双语 README 精简重构
+- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（18/18）、`cargo test`（2/2）、线上回归报告与 9.4 节用户验证工具包
