@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, memo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo, useCallback } from 'react';
 import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -35,6 +35,7 @@ import { PromptPreviewModal } from './PromptPreviewModal';
 import { AIService } from '../services/aiService';
 import { ChatMessage, ProviderConfig } from '../types';
 import { isTauriApp, openExternal } from '../utils/tauriBridge';
+import { clampFloatingToolbarX } from '../utils/contextExtractor';
 
 const CHAT_MD_COMPONENTS: Components = {
   pre: MarkdownPre,
@@ -322,6 +323,7 @@ export const ChatPanel: React.FC = () => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Secondary selection state for clarifying concepts inside assistant's response
+  const asstToolbarRef = useRef<HTMLDivElement>(null);
   const [asstSelectionBox, setAsstSelectionBox] = useState<{
     visible: boolean;
     x: number;
@@ -435,11 +437,12 @@ export const ChatPanel: React.FC = () => {
 
       const range = selection.getRangeAt(0);
       const rect = range.getBoundingClientRect();
-      const containerBounds = container.getBoundingClientRect();
 
-      const minX = containerBounds.left + 80;
-      const maxX = containerBounds.right - 80;
-      const clampedX = Math.min(maxX, Math.max(minX, rect.left + rect.width / 2));
+      const clampedX = clampFloatingToolbarX(
+        rect.left + rect.width / 2,
+        180,
+        window.innerWidth
+      );
 
       setAsstSelectionBox({
         visible: true,
@@ -462,6 +465,16 @@ export const ChatPanel: React.FC = () => {
       document.removeEventListener('mousedown', handleMouseDown);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (!asstSelectionBox.visible || !asstToolbarRef.current) return;
+    const width = asstToolbarRef.current.offsetWidth;
+    if (width <= 0) return;
+    const clampedX = clampFloatingToolbarX(asstSelectionBox.x, width, window.innerWidth);
+    if (Math.abs(clampedX - asstSelectionBox.x) > 1) {
+      setAsstSelectionBox((prev) => (prev.visible ? { ...prev, x: clampedX } : prev));
+    }
+  }, [asstSelectionBox.visible, asstSelectionBox.x]);
 
   // Action: Deeply clarify concept in assistant's response
   const handleClarifyAsstConcept = () => {
@@ -673,28 +686,31 @@ export const ChatPanel: React.FC = () => {
       {/* Secondary Selection Toolbar on Assistant Message (Recursive Clarification) */}
       {asstSelectionBox.visible && (
         <div
-          className="asst-selection-toolbar fixed z-50 flex items-center gap-1 bg-[#1F242D] text-white px-2 py-1.5 rounded-xl shadow-2xl border border-neutral-700 -translate-x-1/2 fox-pop-in select-none"
+          ref={asstToolbarRef}
+          className="asst-selection-toolbar fixed z-50 -translate-x-1/2 select-none"
           style={{ left: `${asstSelectionBox.x}px`, top: `${asstSelectionBox.y}px` }}
         >
-          <button
-            type="button"
-            onClick={handleClarifyAsstConcept}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-orange-300 hover:text-orange-200"
-            title="对该概念发起深入二次追问"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-fox-orange" />
-            追问此概念
-          </button>
-          <div className="w-[1px] h-3.5 bg-neutral-600 mx-0.5" />
-          <button
-            type="button"
-            onClick={handleAddAsstQuoteToInput}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white"
-            title="作为引用填入提问框"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-neutral-400" />
-            引用
-          </button>
+          <div className="flex items-center gap-1 w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap bg-[#1F242D] text-white px-2 py-1.5 rounded-xl shadow-2xl border border-neutral-700 fox-pop-in">
+            <button
+              type="button"
+              onClick={handleClarifyAsstConcept}
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-orange-300 hover:text-orange-200 whitespace-nowrap flex-shrink-0"
+              title="对该概念发起深入二次追问"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-fox-orange flex-shrink-0" />
+              <span>追问此概念</span>
+            </button>
+            <div className="w-[1px] h-3.5 bg-neutral-600 mx-0.5 flex-shrink-0" />
+            <button
+              type="button"
+              onClick={handleAddAsstQuoteToInput}
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white whitespace-nowrap flex-shrink-0"
+              title="作为引用填入提问框"
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+              <span>引用</span>
+            </button>
+          </div>
         </div>
       )}
 

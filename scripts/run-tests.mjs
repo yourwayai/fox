@@ -35,6 +35,7 @@ async function main() {
       extractViewportSection,
       getPresetPrompt,
       DEFAULT_PROMPT_ACTIONS,
+      clampFloatingToolbarX,
     } = await server.ssrLoadModule('./src/utils/contextExtractor.ts');
 
     const { StorageService } = await server.ssrLoadModule('./src/services/storageService.ts');
@@ -476,6 +477,31 @@ ${'后续内容 '.repeat(100)}
       assert.ok(releaseYml.includes('APPLE_API_KEY_PATH'), 'release.yml must prepare APPLE_API_KEY_PATH');
       assert.ok(releaseYml.includes('xcrun stapler validate'), 'release.yml must validate notarized DMG');
       assert.ok(releaseYml.includes('spctl -a'), 'release.yml must verify Gatekeeper acceptance');
+    });
+
+    // Test 18: P1 UI Regression Guards (CodeBlock contrast & Selection toolbar clamping/nowrap)
+    await test('UI Regression: clamps floating toolbar X and preserves CodeBlock light-mode contrast', () => {
+      assert.equal(clampFloatingToolbarX(1240, 440, 1280, 12), 1048, 'Right-edge selection clamps inside viewport');
+      assert.equal(clampFloatingToolbarX(20, 440, 1280, 12), 232, 'Left-edge selection clamps inside viewport');
+      assert.equal(clampFloatingToolbarX(640, 440, 1280, 12), 640, 'Centered selection keeps preferred X');
+      assert.equal(clampFloatingToolbarX(300, 440, 390, 12), 195, 'Narrow viewport centers toolbar within max-width');
+
+      const root = process.cwd();
+      const codeBlockSrc = fs.readFileSync(path.join(root, 'src', 'components', 'CodeBlock.tsx'), 'utf-8');
+      const preClassMatches = codeBlockSrc.match(/<pre className="[^"]*"/g) || [];
+      assert.equal(preClassMatches.length, 2, 'CodeBlock should have 2 <pre> branches');
+      for (const preClass of preClassMatches) {
+        assert.ok(preClass.includes('text-neutral-200'), `CodeBlock <pre> must include text-neutral-200: ${preClass}`);
+      }
+
+      const readerSrc = fs.readFileSync(path.join(root, 'src', 'components', 'MarkdownReader.tsx'), 'utf-8');
+      assert.ok(readerSrc.includes('selection-toolbar fixed z-50 -translate-x-1/2'), 'Reader selection toolbar wrapper must center via -translate-x-1/2 without fox-pop-in transform collision');
+      assert.ok(readerSrc.includes('w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap'), 'Reader selection toolbar must use w-max and whitespace-nowrap');
+      assert.ok(readerSrc.includes('clampFloatingToolbarX'), 'Reader must clamp floating toolbar X');
+
+      const chatSrc = fs.readFileSync(path.join(root, 'src', 'components', 'ChatPanel.tsx'), 'utf-8');
+      assert.ok(chatSrc.includes('asst-selection-toolbar fixed z-50 -translate-x-1/2'), 'Chat selection toolbar wrapper must center via -translate-x-1/2');
+      assert.ok(chatSrc.includes('w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap'), 'Chat selection toolbar must use w-max and whitespace-nowrap');
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);

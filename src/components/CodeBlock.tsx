@@ -84,7 +84,7 @@ export const BlockCodeView: React.FC<BlockCodeViewProps> = ({ language = '', cod
       {/* Code Content */}
       <div className="p-4 overflow-x-auto text-[13px] leading-relaxed font-mono">
         {highlightedHtml ? (
-          <pre className="!bg-transparent !p-0 !m-0">
+          <pre className="!bg-transparent !p-0 !m-0 text-neutral-200">
             <code
               className={`language-${resolvedLang}`}
               dangerouslySetInnerHTML={{ __html: highlightedHtml }}

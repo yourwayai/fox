@@ -365,3 +365,23 @@ export function extractSelectionContext(allowedContainer?: HTMLElement | null): 
     surroundingContext: surroundingContext || undefined,
   };
 }
+
+/**
+ * Clamps a horizontally-centered floating toolbar X coordinate within the viewport
+ * so the toolbar neither overflows viewport edges nor triggers shrink-to-fit line wrapping.
+ */
+export function clampFloatingToolbarX(
+  preferredCenterX: number,
+  toolbarWidth: number,
+  viewportWidth: number,
+  margin = 12
+): number {
+  if (viewportWidth <= 0) return preferredCenterX;
+  if (toolbarWidth + margin * 2 >= viewportWidth) {
+    return viewportWidth / 2;
+  }
+  const halfWidth = toolbarWidth / 2;
+  const minCenter = halfWidth + margin;
+  const maxCenter = viewportWidth - halfWidth - margin;
+  return Math.min(maxCenter, Math.max(minCenter, preferredCenterX));
+}

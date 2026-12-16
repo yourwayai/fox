@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback, useMemo, memo } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo, memo } from 'react';
 import ReactMarkdown, { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -47,6 +47,7 @@ import {
   buildDocumentId,
   slugifyHeading,
   extractTocFromMarkdown,
+  clampFloatingToolbarX,
 } from '../utils/contextExtractor';
 
 function extractNodeText(node: React.ReactNode): string {
@@ -392,6 +393,7 @@ export const MarkdownReader: React.FC = () => {
     [activeDocContent]
   );
 
+  const selectionToolbarRef = useRef<HTMLDivElement>(null);
   const [selectionBox, setSelectionBox] = useState<{
     visible: boolean;
     x: number;
@@ -634,11 +636,12 @@ export const MarkdownReader: React.FC = () => {
 
       const range = selection.getRangeAt(0);
       const rect = range.getBoundingClientRect();
-      const containerBounds = containerRef.current?.getBoundingClientRect();
 
-      const minX = (containerBounds?.left ?? 0) + 140;
-      const maxX = (containerBounds?.right ?? window.innerWidth) - 140;
-      const clampedX = Math.min(maxX, Math.max(minX, rect.left + rect.width / 2));
+      const clampedX = clampFloatingToolbarX(
+        rect.left + rect.width / 2,
+        420,
+        window.innerWidth
+      );
 
       const placeBelow = rect.top < 70;
       const posY = placeBelow ? rect.bottom + 12 : rect.top - 50;
@@ -664,6 +667,17 @@ export const MarkdownReader: React.FC = () => {
       document.removeEventListener('mousedown', handleMouseDown);
     };
   }, []);
+
+  // Re-clamp toolbar horizontally after measuring actual rendered width (supports custom prompt buttons)
+  useLayoutEffect(() => {
+    if (!selectionBox.visible || !selectionToolbarRef.current) return;
+    const width = selectionToolbarRef.current.offsetWidth;
+    if (width <= 0) return;
+    const clampedX = clampFloatingToolbarX(selectionBox.x, width, window.innerWidth);
+    if (Math.abs(clampedX - selectionBox.x) > 1) {
+      setSelectionBox((prev) => (prev.visible ? { ...prev, x: clampedX } : prev));
+    }
+  }, [selectionBox.visible, selectionBox.x, visibleActions.length]);
 
   // Preset action triggers
   const handleTriggerAction = (action: PromptActionType) => {
@@ -1171,43 +1185,46 @@ export const MarkdownReader: React.FC = () => {
       {/* Floating Selection Toolbar with Multi-Action Presets */}
       {selectionBox.visible && selectionBox.context && (
         <div
-          className="selection-toolbar fixed z-50 flex items-center gap-1 bg-[#1F242D] text-white px-2 py-1.5 rounded-xl shadow-2xl border border-neutral-700 -translate-x-1/2 fox-pop-in select-none"
+          ref={selectionToolbarRef}
+          className="selection-toolbar fixed z-50 -translate-x-1/2 select-none"
           style={{ left: `${selectionBox.x}px`, top: `${selectionBox.y}px` }}
         >
-          {visibleActions.map((action) => (
+          <div className="flex items-center gap-1 w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap bg-[#1F242D] text-white px-2 py-1.5 rounded-xl shadow-2xl border border-neutral-700 fox-pop-in">
+            {visibleActions.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={() => handleTriggerAction(action.id)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-200 hover:text-white whitespace-nowrap flex-shrink-0"
+                title={action.prompt}
+              >
+                {renderActionIcon(action.icon)}
+                <span>{action.label}</span>
+              </button>
+            ))}
+
+            <div className="w-[1px] h-3.5 bg-neutral-600 mx-0.5 flex-shrink-0" />
+
             <button
-              key={action.id}
               type="button"
-              onClick={() => handleTriggerAction(action.id)}
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-200 hover:text-white"
-              title={action.prompt}
+              onClick={handleAddToQuestion}
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white whitespace-nowrap flex-shrink-0"
+              title="作为引用填入提问框自拟问题"
             >
-              {renderActionIcon(action.icon)}
-              <span>{action.label}</span>
+              <PlusCircle className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+              <span>加入提问</span>
             </button>
-          ))}
 
-          <div className="w-[1px] h-3.5 bg-neutral-600 mx-0.5" />
-
-          <button
-            type="button"
-            onClick={handleAddToQuestion}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white"
-            title="作为引用填入提问框自拟问题"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-neutral-400" />
-            <span>加入提问</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSuggestEdit}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-emerald-300 hover:text-emerald-200"
-            title="让 AI 生成可差异对比并一键 Patch 回源文件的修改建议"
-          >
-            <FileDiff className="w-3.5 h-3.5 text-emerald-400" />
-            <span>修改建议</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleSuggestEdit}
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-emerald-300 hover:text-emerald-200 whitespace-nowrap flex-shrink-0"
+              title="让 AI 生成可差异对比并一键 Patch 回源文件的修改建议"
+            >
+              <FileDiff className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+              <span>修改建议</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
