@@ -10,6 +10,7 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 2 / 8 | **25%** | 🚧 **进行中（Task 16 ~ 17 的 P0 安全整改已完成）** |
 
 ---
 
@@ -137,6 +138,86 @@
     - [ ] 优化「工作区侧边栏 + 双栏编辑预览」同时展开时 `MarkdownReader` 顶栏 `编辑中` 与 `工作区` 按钮的微重叠（`src/components/MarkdownReader.tsx`）。
     - [ ] 改善 `390×844` 移动端窄屏体验（如 `<768px` 单栏 Tab 切换或宽屏引导横幅，及 `RemoteImageGate` 按钮 `flex-wrap`）。
     - [ ] （可选）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布免 `xattr` 命令提示的正式公证版 macOS 安装包。
+
+---
+
+## 阶段五：体检整改与质量门禁（Phase E · 进行中）
+
+基于本次项目体检报告，优先处理安全边界、用户数据删除、桌面文件写回与持续集成质量门禁。尚未完成的任务应补充自动化测试与回归记录。
+
+- [x] **16. 收紧 Mermaid 渲染安全边界（P0 · 安全）**
+  - **目标**：避免恶意 Markdown 或 AI 回复借 Mermaid 图表执行危险链接、事件回调或 SVG 注入。
+  - **待办清单**：
+    - [x] 将 `src/components/MermaidBlock.tsx` 的 `securityLevel: 'loose'` 改为 `strict` 或 `antiscript`。
+    - [x] 在写入 DOM 前对 Mermaid 输出执行固定配置的 SVG 清理，或改用隔离 iframe 渲染。
+    - [x] 评估并收紧 `src-tauri/tauri.conf.json` 的 `csp: null` 与过宽的 `assetProtocol.scope` 配置。
+    - [x] 增加浏览器回归用例，覆盖 Mermaid `click`、危险 URL、HTML 标签及 SVG 事件属性。
+  - **涉及文件**：`src/components/MermaidBlock.tsx` · `src/utils/mermaidSecurity.ts` · `src-tauri/tauri.conf.json` · `scripts/mermaid-security-check.html` · `scripts/mermaid-security-check.ts` · `scripts/run-tests.mjs`
+
+- [x] **17. 防止 macOS 公证凭据进入日志（P0 · 安全）**
+  - **目标**：确保 Apple 专用密码、API 凭据和其他认证参数不会出现在终端或 CI 日志中。
+  - **待办清单**：
+    - [x] 修改 `scripts/notarize-macos.mjs` 的命令渲染逻辑，对 `--password` 等敏感参数统一脱敏。
+    - [x] 优先使用 `APPLE_NOTARY_PROFILE` 或 App Store Connect API Key，减少明文密码参数传递。
+    - [x] 增加脚本测试，断言任何认证值不会出现在日志输出中。
+    - [x] 检查 GitHub Actions 日志与失败分支，确认凭据未被回显。
+  - **涉及文件**：`scripts/notarize-macos.mjs` · `.github/workflows/release.yml`
+
+- [ ] **18. 修复依赖审计 high 漏洞（P1 · 依赖安全）**
+  - **目标**：消除生产依赖树中的 DOMPurify high 漏洞，并处理嵌套 KaTeX 低危告警。
+  - **待办清单**：
+    - [ ] 升级引入旧版 DOMPurify 的 Mermaid 依赖到包含修复版本的版本。
+    - [ ] 评估通过 `overrides` 或兼容升级将嵌套 KaTeX 提升到安全版本。
+    - [ ] 不直接使用 `npm audit fix --force`，先验证 `rehype-katex` / `remark-math` 的兼容性。
+    - [ ] 重新运行 `npm audit --omit=dev --audit-level=high`、`npm test` 与 `npm run build`。
+  - **涉及文件**：`package.json` · `package-lock.json`
+
+- [ ] **19. 完整清理 IndexedDB 文档数据（P1 · 隐私与数据可靠性）**
+  - **目标**：用户删除最近文档后，同时删除正文、聊天记录、阅读位置和哈希，避免数据残留。
+  - **待办清单**：
+    - [ ] 扩展 `IndexedDBAdapter.removeRecentDoc()`，删除 `content_<documentId>`、消息、位置和哈希记录。
+    - [ ] 对齐 `StorageService`、localStorage 和 IndexedDB 的删除语义。
+    - [ ] 增加真实 IndexedDB 测试，确认删除后所有关联键均不存在。
+    - [ ] 对已有历史数据提供一次性清理或迁移策略。
+  - **涉及文件**：`src/services/storage/indexedDBAdapter.ts` · `src/services/storageService.ts` · `scripts/run-tests.mjs`
+
+- [ ] **20. 防止外部编辑覆盖（P1 · 数据可靠性）**
+  - **目标**：Fox 写回 Markdown 前检测源文件是否已被其他程序修改，避免静默覆盖用户内容。
+  - **待办清单**：
+    - [ ] 打开文件时记录内容哈希和文件修改时间。
+    - [ ] 写回前重新读取或检查文件状态，发现外部修改时中止自动覆盖。
+    - [ ] 提供“覆盖、重新载入、合并”三种明确选择。
+    - [ ] 使用临时文件加原子替换，降低写入中断导致文件损坏的风险。
+    - [ ] 增加外部修改、Patch 撤销和保存失败的测试。
+  - **涉及文件**：`src/store/useAppStore.ts` · `src-tauri/src/lib.rs` · `src/utils/tauriBridge.ts`
+
+- [ ] **21. 补齐 CI 质量与安全门禁（P1 · 工程质量）**
+  - **目标**：在合并和发布前自动验证 Rust 后端、依赖安全和桌面构建，而不是只验证前端。
+  - **待办清单**：
+    - [ ] 在 CI 中运行 `cargo test --manifest-path src-tauri/Cargo.toml`。
+    - [ ] 配置 Rust 工具链组件后运行 `cargo fmt --check` 和 `cargo clippy --all-targets -- -D warnings`。
+    - [ ] 增加 `npm audit --omit=dev --audit-level=high` 依赖审计。
+    - [ ] 为 Tauri 构建增加至少一个平台的打包验证和产物检查。
+    - [ ] 将 Mermaid 安全、外链图片拦截、API Key 脱敏、工作区边界和编辑保存纳入浏览器 E2E。
+  - **涉及文件**：`.github/workflows/build.yml` · `.github/workflows/release.yml`
+
+- [ ] **22. 控制生产包体积（P2 · 性能）**
+  - **目标**：降低首屏加载和后续发布产物的体积增长。
+  - **待办清单**：
+    - [ ] 进一步拆分 Mermaid 图表类型和 ELK 等大型依赖。
+    - [ ] 为生产 JS chunk 设置体积预算并在 CI 中告警或失败。
+    - [ ] 对首屏、KaTeX、Mermaid 和编辑器路径分别记录 gzip 体积基线。
+  - **涉及文件**：`vite.config.ts` · `src/components/MermaidBlock.tsx` · `package.json`
+
+- [ ] **23. 更新文档与验收状态（P2 · 文档）**
+  - **目标**：让 README、回归报告和任务清单与当前实现保持一致。
+  - **待办清单**：
+    - [ ] 将 README 中“17 项测试”更新为当前实际测试数量。
+    - [ ] 修正“从不修改原文档”等已不适用于编辑模式的描述。
+    - [ ] 更新英文 README 和 `docs/REGRESSION_TEST_REPORT_v0.2.0.md`。
+    - [ ] 完成既有 Task 14 的 9.4 用户验证，并把结果回填到验收报告。
+    - [ ] 在修复 P2 布局和正式签名后更新 Task 15 状态。
+  - **涉及文件**：`README.md` · `README_EN.md` · `docs/REGRESSION_TEST_REPORT_v0.2.0.md` · `docs/TODO.md`
 
 ---
 

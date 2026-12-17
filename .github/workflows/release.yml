@@ -156,6 +156,7 @@ jobs:
         run: npm ci
 
       - name: Prepare Apple Signing & Notarization Credentials
+        id: apple_credentials
         if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -170,16 +171,18 @@ jobs:
             echo "🔐 Apple Developer certificate detected; enabling Hardened Runtime signing."
             echo "APPLE_SIGNING_ENABLED=true" >> "$GITHUB_ENV"
             if [ -n "${APPLE_API_KEY_P8:-}" ] && [ -n "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ]; then
-              KEY_FILE="${{ runner.temp }}/AuthKey_${APPLE_API_KEY}.p8"
+              KEY_FILE="${{ runner.temp }}/AuthKey_notary.p8"
               if printf '%s' "$APPLE_API_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
                 printf '%s\n' "$APPLE_API_KEY_P8" > "$KEY_FILE"
               else
                 printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$KEY_FILE"
               fi
               chmod 600 "$KEY_FILE"
-              echo "APPLE_API_KEY_PATH=$KEY_FILE" >> "$GITHUB_ENV"
+              echo "notary_auth_mode=api-key" >> "$GITHUB_OUTPUT"
+              echo "api_key_path=$KEY_FILE" >> "$GITHUB_OUTPUT"
               echo "APPLE_NOTARIZED_ENABLED=true" >> "$GITHUB_ENV"
             elif [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+              echo "notary_auth_mode=apple-id" >> "$GITHUB_OUTPUT"
               echo "APPLE_NOTARIZED_ENABLED=true" >> "$GITHUB_ENV"
             fi
           else
@@ -194,11 +197,12 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_PATH: ${{ steps.apple_credentials.outputs.api_key_path }}
+          APPLE_API_KEY: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           args: ${{ matrix.args }}
@@ -218,11 +222,12 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_PATH: ${{ steps.apple_credentials.outputs.api_key_path }}
+          APPLE_API_KEY: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: Build Unsigned macOS App (Artifact-only Dispatch)

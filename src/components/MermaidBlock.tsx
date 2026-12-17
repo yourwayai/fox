@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Check, Code, Eye, AlertCircle, Loader2 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { sanitizeMermaidSvg } from '../utils/mermaidSecurity';
 
 interface MermaidBlockProps {
   code: string;
@@ -19,7 +20,7 @@ async function getMermaid(isDark: boolean) {
     mermaidInstance.initialize({
       startOnLoad: false,
       theme: targetTheme as 'dark' | 'default',
-      securityLevel: 'loose',
+      securityLevel: 'strict',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     });
     currentMermaidTheme = targetTheme;
@@ -60,7 +61,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
           const uniqueId = `mermaid_svg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const { svg } = await mermaid.render(uniqueId, cleanCode);
           if (isMounted) {
-            setSvgHtml(svg);
+            setSvgHtml(sanitizeMermaidSvg(svg));
             setError(null);
             setLoading(false);
           }
@@ -162,11 +163,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
         </div>
       ) : (
         <div
-          ref={(el) => {
-            if (el && svgHtml) {
-              el.innerHTML = svgHtml;
-            }
-          }}
+          dangerouslySetInnerHTML={{ __html: svgHtml }}
           className="p-6 overflow-x-auto flex justify-center items-center min-h-[120px] bg-white dark:bg-[#18181B]"
         />
       )}

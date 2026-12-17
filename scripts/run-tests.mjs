@@ -504,6 +504,154 @@ ${'后续内容 '.repeat(100)}
       assert.ok(chatSrc.includes('w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap'), 'Chat selection toolbar must use w-max and whitespace-nowrap');
     });
 
+    // Test 19: Mermaid SVG and Tauri WebView security contract (Task 16)
+    await test('Security: Mermaid rendering uses strict mode, SVG sanitization, and a bounded Tauri policy', () => {
+      const root = process.cwd();
+      const mermaidSrc = fs.readFileSync(path.join(root, 'src', 'components', 'MermaidBlock.tsx'), 'utf-8');
+      const sanitizerSrc = fs.readFileSync(path.join(root, 'src', 'utils', 'mermaidSecurity.ts'), 'utf-8');
+      const browserCheckSrc = fs.readFileSync(path.join(root, 'scripts', 'mermaid-security-check.ts'), 'utf-8');
+      const tauriConf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf-8'));
+
+      assert.ok(mermaidSrc.includes("securityLevel: 'strict'"), 'Mermaid callbacks must be disabled');
+      assert.ok(mermaidSrc.includes('sanitizeMermaidSvg(svg)'), 'Mermaid output must be sanitized before rendering');
+      assert.ok(mermaidSrc.includes('dangerouslySetInnerHTML={{ __html: svgHtml }}'), 'Only the sanitized SVG string may enter the DOM');
+      assert.ok(sanitizerSrc.includes('USE_PROFILES: { svg: true }'), 'Sanitizer must restrict output to SVG');
+      assert.ok(sanitizerSrc.includes("'foreignObject'"), 'HTML integration points must be removed');
+      assert.ok(sanitizerSrc.includes("'script'"), 'Active SVG/script content must be removed');
+      assert.ok(sanitizerSrc.includes("'image'"), 'SVG image elements must not bypass the remote image confirmation gate');
+      assert.ok(browserCheckSrc.includes('javascript:alert(1)'), 'Browser regression fixture must include a dangerous URL payload');
+      assert.ok(browserCheckSrc.includes('<foreignObject>'), 'Browser regression fixture must include HTML integration payload');
+      assert.ok(browserCheckSrc.includes('onerror="alert(1)"'), 'Browser regression fixture must include an SVG event-handler payload');
+      assert.ok(browserCheckSrc.includes('CSS URL beacon'), 'Browser regression fixture must cover external CSS URLs');
+      assert.ok(browserCheckSrc.includes('image-set'), 'Browser regression fixture must cover CSS image-set string URLs');
+      assert.ok(browserCheckSrc.includes('u\\\\72l'), 'Browser regression fixture must cover escaped CSS url tokens');
+      assert.ok(browserCheckSrc.includes('mermaid.render'), 'Browser regression fixture must exercise actual Mermaid output');
+
+      const security = tauriConf.app?.security;
+      assert.ok(typeof security?.csp === 'string' && security.csp.length > 0, 'Production WebView CSP must be enabled');
+      assert.ok(security.csp.includes("object-src 'none'"), 'CSP must block plugin objects');
+      assert.ok(security.csp.includes('connect-src'), 'CSP must define permitted network destinations');
+      assert.ok(!security.csp.includes("'unsafe-eval'"), 'Production scripts must not allow eval');
+      assert.deepEqual(security.assetProtocol?.scope, ['$HOME/**/*'], 'Asset protocol must be limited to the user home tree');
+    });
+
+    // Test 20: Notarization credential log redaction (Task 17)
+    await test('Notarization: redacts auth parameters and child output, and prefers secure credentials', async () => {
+      const {
+        redactSensitiveText,
+        renderCommandLog,
+        resolveNotaryAuthArgs,
+        resolveNotaryAuthMode,
+        runCmd,
+      } = await import('./notarize-macos.mjs');
+      const secrets = {
+        APPLE_NOTARY_PROFILE: 'test-keychain-profile-sentinel',
+        APPLE_API_KEY_PATH: '/tmp/test-api-key-sentinel.p8',
+        APPLE_API_KEY: 'test-api-key-id-sentinel',
+        APPLE_API_ISSUER: 'test-api-issuer-sentinel',
+        APPLE_API_KEY_P8: 'test-private-key-p8-sentinel',
+        APPLE_ID: 'test-apple-id-sentinel@example.com',
+        APPLE_PASSWORD: 'test-notary-password-sentinel',
+        APPLE_TEAM_ID: 'test-team-id-sentinel',
+      };
+      const apiKeyAuth = { ...secrets, APPLE_NOTARY_PROFILE: '' };
+      const appleIdAuth = {
+        ...apiKeyAuth,
+        APPLE_API_KEY_PATH: '',
+        APPLE_API_KEY: '',
+        APPLE_API_ISSUER: '',
+      };
+
+      assert.equal(resolveNotaryAuthMode(secrets), 'keychain-profile', 'Keychain profile has highest priority');
+      assert.deepEqual(resolveNotaryAuthArgs(secrets), ['--keychain-profile', secrets.APPLE_NOTARY_PROFILE]);
+      assert.equal(resolveNotaryAuthMode(apiKeyAuth), 'app-store-connect-api-key', 'API Key is preferred to Apple ID');
+      assert.deepEqual(resolveNotaryAuthArgs(apiKeyAuth), [
+        '--key', secrets.APPLE_API_KEY_PATH,
+        '--key-id', secrets.APPLE_API_KEY,
+        '--issuer', secrets.APPLE_API_ISSUER,
+      ]);
+      assert.equal(resolveNotaryAuthMode(appleIdAuth), 'apple-id-password', 'Apple ID remains a final fallback');
+      assert.throws(
+        () => resolveNotaryAuthMode({ ...appleIdAuth, APPLE_PASSWORD: '@env:APPLE_PASSWORD_SECRET' }),
+        /configure APPLE_NOTARY_PROFILE/,
+        'Tauri-only credential references should not be passed through as literal passwords',
+      );
+
+      const dryRunLog = renderCommandLog('xcrun', [
+        'notarytool', 'submit', 'Fox.dmg',
+        '--password', secrets.APPLE_PASSWORD,
+        '--key-id', secrets.APPLE_API_KEY,
+        '--issuer', secrets.APPLE_API_ISSUER,
+        '--apple-id', secrets.APPLE_ID,
+      ], secrets);
+      const inlineFlagLog = renderCommandLog('xcrun', [
+        'notarytool', 'submit', `--password=${secrets.APPLE_PASSWORD}`,
+      ], secrets);
+      const childOutput = `${secrets.APPLE_PASSWORD}\n${secrets.APPLE_API_KEY_P8}\n${secrets.APPLE_ID}`;
+      const safeChildOutput = redactSensitiveText(childOutput, secrets);
+      for (const secret of Object.values(secrets)) {
+        assert.ok(!dryRunLog.includes(secret), `dry-run command log must hide ${secret}`);
+        assert.ok(!inlineFlagLog.includes(secret), `inline auth flags must hide ${secret}`);
+        assert.ok(!safeChildOutput.includes(secret), `child output must hide ${secret}`);
+      }
+      assert.ok(dryRunLog.includes('[REDACTED]'), 'dry-run command log should show a redaction marker');
+
+      const captured = [];
+      const originalStdoutWrite = process.stdout.write;
+      const originalStderrWrite = process.stderr.write;
+      let failure;
+      let startFailure;
+      process.stdout.write = (chunk) => { captured.push(String(chunk)); return true; };
+      process.stderr.write = (chunk) => { captured.push(String(chunk)); return true; };
+      try {
+        const childCode = `process.stdout.write(${JSON.stringify(secrets.APPLE_PASSWORD)});process.stderr.write(${JSON.stringify(secrets.APPLE_API_KEY_P8)});process.exit(9);`;
+        runCmd(process.execPath, ['-e', childCode], false, { ...process.env, ...secrets });
+      } catch (err) {
+        failure = err;
+      } finally {
+        try {
+          runCmd('fox-notary-test-missing-command', ['--password', secrets.APPLE_PASSWORD], false, { ...process.env, ...secrets });
+        } catch (err) {
+          startFailure = err;
+        }
+        process.stdout.write = originalStdoutWrite;
+        process.stderr.write = originalStderrWrite;
+      }
+
+      const emittedLog = captured.join('');
+      assert.ok(failure instanceof Error, 'a nonzero child exit should fail');
+      assert.match(failure.message, /status 9/, 'failure should retain a useful exit status');
+      assert.ok(startFailure instanceof Error, 'a child startup failure should fail safely');
+      for (const secret of Object.values(secrets)) {
+        assert.ok(!emittedLog.includes(secret), `actual command/output log must hide ${secret}`);
+        assert.ok(!failure.message.includes(secret), `failure message must hide ${secret}`);
+        assert.ok(!startFailure.message.includes(secret), `startup failure must hide ${secret}`);
+      }
+      assert.ok(emittedLog.includes('[REDACTED]'), 'actual command/output log should show redaction markers');
+
+      const releaseYml = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'release.yml'), 'utf-8');
+      const passwordSecretMappings = releaseYml.match(/^\s*APPLE_PASSWORD:\s*\$\{\{\s*secrets\.APPLE_PASSWORD\s*\}\}\s*$/gm) || [];
+      assert.equal(passwordSecretMappings.length, 1, 'Apple ID password should be injected only into the credential selection step');
+      assert.ok(releaseYml.includes('echo "notary_auth_mode=api-key" >> "$GITHUB_OUTPUT"'), 'workflow should record API key selection as a step output');
+      assert.ok(releaseYml.includes('echo "notary_auth_mode=apple-id" >> "$GITHUB_OUTPUT"'), 'workflow should record Apple ID selection as a step output');
+      const selectedAuthEnvMappings = [
+        "APPLE_API_KEY: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_KEY || '' }}",
+        "APPLE_API_ISSUER: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'api-key' && secrets.APPLE_API_ISSUER || '' }}",
+        "APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}",
+        "APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}",
+        "APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}",
+      ];
+      for (const mapping of selectedAuthEnvMappings) {
+        assert.equal(releaseYml.split(mapping).length - 1, 2, `${mapping.split(':')[0]} should be scoped to both signed build steps`);
+      }
+      assert.equal(
+        releaseYml.split('APPLE_API_KEY_PATH: ${{ steps.apple_credentials.outputs.api_key_path }}').length - 1,
+        2,
+        'temporary API key file path should be scoped to both signed build steps',
+      );
+      assert.ok(!releaseYml.includes('echo "APPLE_PASSWORD=$APPLE_PASSWORD" >> "$GITHUB_ENV"'), 'password should not persist in later step environments');
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);
