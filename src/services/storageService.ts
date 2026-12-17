@@ -111,6 +111,9 @@ async function initAsyncStorage(): Promise<void> {
     await StorageService.hydrateSecureCredentials().catch((e) => {
       console.warn('[StorageService] Failed to hydrate secure credentials:', e);
     });
+    // One-shot cleanup for document records orphaned by older builds that only
+    // removed the recent-list entry. Idempotent and best effort.
+    await idbAdapter.pruneOrphanedDocumentData().catch(() => {});
     isInitialized = true;
   } catch (err) {
     console.warn('[StorageService] Falling back to LocalStorageAdapter:', err);
@@ -450,6 +453,27 @@ export class StorageService {
 
     localFallback.removeRecentDoc(documentId);
     currentAdapter.removeRecentDoc(documentId).catch(() => {});
+  }
+
+  /**
+   * Clear the in-memory caches for a document so reads fall through to the
+   * persistent adapters again (used to verify that deletion really removed
+   * every associated record).
+   */
+  public static clearDocumentCache(documentId: string): void {
+    memory.docContents.delete(documentId);
+    memory.chatMessages.delete(documentId);
+    memory.readingPositions.delete(documentId);
+    memory.docHashes.delete(documentId);
+  }
+
+  /**
+   * One-shot cleanup for legacy orphaned document records (content, chat,
+   * position, hash) left behind by older builds. Returns number of document
+   * IDs that were pruned.
+   */
+  public static async pruneOrphanedDocumentData(): Promise<number> {
+    return idbAdapter.pruneOrphanedDocumentData();
   }
 }
 

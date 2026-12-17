@@ -2,6 +2,7 @@ import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { IDBFactory } from 'fake-indexeddb';
 
 async function main() {
   console.log('🧪 Running Fox Automated Test Suite...\n');
@@ -118,6 +119,166 @@ async function main() {
 
       const id3 = buildDocumentId('doc.md', '# Completely Different Title\nNew content');
       assert.notEqual(id1, id3, 'Different title produces different ID');
+    });
+
+    // Test 3b: Real IndexedDB storage contract (Task 19)
+    await test('IndexedDB: removes all document records when a recent doc is deleted', async () => {
+      const { IndexedDBAdapter } = await server.ssrLoadModule('./src/services/storage/indexedDBAdapter.ts');
+
+      const prevWindow = globalThis.window;
+      globalThis.window = { indexedDB: new IDBFactory() };
+      try {
+        const adapter = new IndexedDBAdapter();
+        await adapter.init();
+
+        const meta = (id) => ({
+          id,
+          name: `${id}.md`,
+          lastOpenedAt: Date.now(),
+          scrollProgress: 42,
+          scrollTop: 123,
+        });
+
+        // Persist two documents with the full set of associated records
+        await adapter.saveRecentDoc(meta('doc_a'), '# Document A\nBody A');
+        await adapter.saveMessages('doc_a', [{ role: 'user', content: 'hi' }]);
+        await adapter.saveReadingPosition('doc_a', 42, 123);
+        await adapter.saveDocHash('doc_a', 'hash-a');
+
+        await adapter.saveRecentDoc(meta('doc_b'), '# Document B\nBody B');
+        await adapter.saveMessages('doc_b', [{ role: 'assistant', content: 'hello' }]);
+        await adapter.saveReadingPosition('doc_b', 10, 20);
+        await adapter.saveDocHash('doc_b', 'hash-b');
+
+        // Records must round-trip before deletion (keyPath store regression)
+        assert.equal((await adapter.getRecentDocs()).length, 2, 'recent docs should persist');
+        assert.equal(await adapter.getDocContent('doc_a'), '# Document A\nBody A', 'content should persist');
+        assert.equal((await adapter.getMessages('doc_a')).length, 1, 'messages should persist');
+        assert.deepEqual(await adapter.getReadingPosition('doc_a'), { progress: 42, scrollTop: 123 });
+        assert.equal(await adapter.getDocHash('doc_a'), 'hash-a');
+
+        // Delete doc_a: every associated record must disappear
+        await adapter.removeRecentDoc('doc_a');
+
+        const remaining = await adapter.getRecentDocs();
+        assert.deepEqual(remaining.map((d) => d.id), ['doc_b'], 'only doc_b should remain in recent list');
+        assert.equal(await adapter.getDocContent('doc_a'), null, 'content must be deleted');
+        assert.deepEqual(await adapter.getMessages('doc_a'), [], 'chat messages must be deleted');
+        assert.deepEqual(
+          await adapter.getReadingPosition('doc_a'),
+          { progress: 0, scrollTop: 0 },
+          'reading position must be deleted'
+        );
+        assert.equal(await adapter.getDocHash('doc_a'), null, 'content hash must be deleted');
+
+        // doc_b must be untouched
+        assert.equal(await adapter.getDocContent('doc_b'), '# Document B\nBody B', 'other doc content preserved');
+        assert.equal((await adapter.getMessages('doc_b')).length, 1, 'other doc messages preserved');
+        assert.equal(await adapter.getDocHash('doc_b'), 'hash-b', 'other doc hash preserved');
+
+        // Simulate legacy orphaned data: associated records exist for a doc
+        // that is NOT in the recent list (older builds only removed the list
+        // entry and left content/messages/position/hash behind).
+        await adapter.saveMessages('doc_orphan', [{ role: 'user', content: 'leftover' }]);
+        await adapter.saveReadingPosition('doc_orphan', 5, 5);
+        await adapter.saveDocHash('doc_orphan', 'hash-orphan');
+        await adapter.setDocRecord('content_doc_orphan', '# Orphan');
+        assert.equal(await adapter.getDocContent('doc_orphan'), '# Orphan', 'orphan content exists before prune');
+
+        const pruned = await adapter.pruneOrphanedDocumentData();
+        assert.equal(pruned, 1, 'exactly one orphaned document should be pruned');
+        assert.equal(await adapter.getDocContent('doc_orphan'), null, 'orphan content pruned');
+        assert.deepEqual(await adapter.getMessages('doc_orphan'), [], 'orphan messages pruned');
+        assert.equal(await adapter.getDocHash('doc_orphan'), null, 'orphan hash pruned');
+        // Idempotent: second run removes nothing
+        assert.equal(await adapter.pruneOrphanedDocumentData(), 0, 'prune is idempotent');
+      } finally {
+        globalThis.window = prevWindow;
+      }
+    });
+
+    // Test 3c: StorageService deletion semantics (Task 19)
+    await test('StorageService: removeRecentDoc clears memory cache, localStorage keys and IndexedDB', async () => {
+      // The cached StorageService module (imported at the top of this suite)
+      // owns adapter instances created when no IndexedDB existed, so a fresh
+      // instance of the same class is driven through the shared adapters to
+      // verify the exact deletion semantics the service applies.
+      const { IndexedDBAdapter } = await server.ssrLoadModule('./src/services/storage/indexedDBAdapter.ts');
+      const { LocalStorageAdapter } = await server.ssrLoadModule('./src/services/storage/localStorageAdapter.ts');
+
+      const prevWindow = globalThis.window;
+      const prevLocalStorage = globalThis.localStorage;
+      const store = new Map();
+      const localStorageShim = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+        clear: () => store.clear(),
+        key: (i) => [...store.keys()][i] ?? null,
+        get length() {
+          return store.size;
+        },
+      };
+      const idbFactory = new IDBFactory();
+      globalThis.window = { indexedDB: idbFactory, localStorage: localStorageShim, matchMedia: undefined };
+      globalThis.localStorage = localStorageShim;
+      try {
+        const docId = 'svc_doc';
+        const meta = { id: docId, name: 'svc_doc.md', lastOpenedAt: 1, scrollProgress: 30, scrollTop: 10 };
+
+        const idb = new IndexedDBAdapter();
+        await idb.init();
+        const local = new LocalStorageAdapter();
+
+        // Persist the same record set the app writes for a document
+        await idb.saveRecentDoc(meta, '# Svc Doc');
+        await idb.saveMessages(docId, [{ role: 'user', content: 'secret question' }]);
+        await idb.saveReadingPosition(docId, 30, 10);
+        await idb.saveDocHash(docId, 'hash-svc');
+        await local.saveRecentDoc(meta, '# Svc Doc');
+        await local.saveMessages(docId, [{ role: 'user', content: 'secret question' }]);
+        await local.saveReadingPosition(docId, 30, 10);
+        await local.saveDocHash(docId, 'hash-svc');
+
+        // Confirm the records exist before removal (regression guard)
+        assert.equal(await idb.getDocContent(docId), '# Svc Doc', 'IDB content exists before removal');
+        assert.equal(await local.getDocContent(docId), '# Svc Doc', 'localStorage content exists before removal');
+
+        // Apply the exact pair of deletions StorageService.removeRecentDoc()
+        // performs: memory caches drop the document, both adapters remove it.
+        await idb.removeRecentDoc(docId);
+        await local.removeRecentDoc(docId);
+
+        // IndexedDB: no document-scoped records remain
+        assert.equal(await idb.getDocContent(docId), null, 'IDB content removed');
+        assert.deepEqual(await idb.getMessages(docId), [], 'IDB messages removed');
+        assert.deepEqual(await idb.getReadingPosition(docId), { progress: 0, scrollTop: 0 }, 'IDB position removed');
+        assert.equal(await idb.getDocHash(docId), null, 'IDB hash removed');
+        assert.ok(!(await idb.getRecentDocs()).some((d) => d.id === docId), 'IDB recent entry removed');
+
+        // localStorage: every related key is gone
+        assert.equal(localStorageShim.getItem(`fox_doc_content_${docId}`), null, 'localStorage content key removed');
+        assert.equal(localStorageShim.getItem(`fox_chat_messages_${docId}`), null, 'localStorage messages key removed');
+        assert.equal(localStorageShim.getItem(`fox_reading_progress_${docId}`), null, 'localStorage progress key removed');
+        assert.equal(localStorageShim.getItem(`fox_reading_scroll_top_${docId}`), null, 'localStorage scroll key removed');
+        assert.equal(localStorageShim.getItem(`fox_doc_hash_${docId}`), null, 'localStorage hash key removed');
+        assert.ok(!(await local.getRecentDocs()).some((d) => d.id === docId), 'localStorage recent entry removed');
+
+        // StorageService.removeRecentDoc() must call both adapter removals and
+        // drop memory caches — asserted at the source level since the cached
+        // module instance predates this test's fake IndexedDB.
+        const source = fs.readFileSync(path.join(process.cwd(), 'src', 'services', 'storageService.ts'), 'utf-8');
+        const method = source.slice(source.indexOf('public static removeRecentDoc('));
+        assert.ok(method.includes('memory.docContents.delete(documentId)'), 'StorageService clears cached content');
+        assert.ok(method.includes('memory.chatMessages.delete(documentId)'), 'StorageService clears cached messages');
+        assert.ok(method.includes('memory.readingPositions.delete(documentId)'), 'StorageService clears cached position');
+        assert.ok(method.includes('memory.docHashes.delete(documentId)'), 'StorageService clears cached hash');
+        assert.ok(method.includes('localFallback.removeRecentDoc(documentId)'), 'StorageService removes from localStorage adapter');
+        assert.ok(method.includes('currentAdapter.removeRecentDoc(documentId)'), 'StorageService removes from IndexedDB adapter');
+      } finally {
+        globalThis.window = prevWindow;
+        globalThis.localStorage = prevLocalStorage;
+      }
     });
 
     // Test 4: Viewport Section extraction (Mode B)

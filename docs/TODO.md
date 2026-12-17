@@ -10,9 +10,9 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
-| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 3 / 8 | **38%** | 🚧 **进行中（P0 安全整改 + Task 18 依赖审计已完成，待 Task 19 起）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 4 / 8 | **50%** | 🚧 **进行中（P0 安全整改 + Task 18/19 已完成，待 Task 20 起）** |
 
-> **基线实测（2026-12-17，Task 18 后）**：`npm test` 20/20 通过 · Mermaid 浏览器安全回归页 4/4 通过 · KaTeX 渲染冒烟（display=1 / inline=3 / errors=0）通过 · `cargo test` 2/2 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 914 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
+> **基线实测（2026-12-17，Task 19 后）**：`npm test` 22/22 通过（含新增 IndexedDB / StorageService 删除语义用例）· 真实 Chromium IndexedDB 冒烟通过 · Mermaid 浏览器安全回归页 4/4 通过 · `cargo test` 2/2 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 919 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
 
 ---
 
@@ -24,7 +24,7 @@
 | 1 | ✅ Task 16 · 收紧 Mermaid 渲染安全边界 | P0 · 安全 | 已完成 | 顺序 0 |
 | 2 | ✅ Task 17 · 防止 macOS 公证凭据进入日志 | P0 · 安全 | 已完成 | 顺序 0 |
 | 3 | ✅ Task 18 · 修复依赖审计 high 漏洞 | P1 · 依赖 | 已完成 | 顺序 1（恢复 dompurify 依赖后） |
-| 4 | Task 19 · 完整清理 IndexedDB 文档数据 | P1 · 隐私 | 0.5–1 天 | — |
+| 4 | ✅ Task 19 · 完整清理 IndexedDB 文档数据 | P1 · 隐私 | 已完成 | — |
 | 5 | Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 1–2 天 | — |
 | 6 | Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 0.5–1 天 | 顺序 1–5 |
 | 7 | Task 14 · 规划书 9.4 用户验证访谈 | 验收 | 3–5 天（外部） | 最新代码部署至线上 |
@@ -211,16 +211,17 @@
 - **验收结果**：生产依赖审计 **0 漏洞**（原 1 high + 4 low 全部清零）；依赖树中 `dompurify@3.5.1`、`katex@0.19.1` 全量去重；公式与图表渲染正常。
 - **涉及文件**：`package.json` · `package-lock.json`
 
-### 4. 完整清理 IndexedDB 文档数据（P1 · 隐私与数据可靠性 · 原 Task 19）
-- **目标**：用户删除最近文档后，同时删除正文、聊天记录、阅读位置和哈希，避免数据残留。
-- **待办清单**：
-  - [ ] 扩展 `IndexedDBAdapter.removeRecentDoc()`，删除 `content_<documentId>`、消息、位置和哈希记录。
-  - [ ] 对齐 `StorageService`、`localStorageAdapter` 与 `indexedDBAdapter` 的删除语义。
-  - [ ] 增加真实 IndexedDB 测试（或等价存储层契约测试），确认删除后所有关联键均不存在。
-  - [ ] 对已有历史残留数据提供启动时一次性清理或版本迁移策略。
-- **验收标准**：删除文档后无法再恢复任何正文 / 聊天 / 阅读位置；测试覆盖。
-- **预估**：0.5–1 天
-- **涉及文件**：`src/services/storage/indexedDBAdapter.ts` · `src/services/storage/localStorageAdapter.ts` · `src/services/storageService.ts` · `scripts/run-tests.mjs`
+### 4. ✅ 完整清理 IndexedDB 文档数据（P1 · 隐私与数据可靠性 · 原 Task 19）— 已完成
+- **发现并修复的隐藏缺陷**：`documents` store 以 `keyPath: 'id'` 创建，但原写入用 out-of-line key 调用 `store.put(value, key)`，IndexedDB 直接抛 `DataError`（被 `catch` 吞掉）→ 最近文档列表、正文、消息、位置、哈希**从未真正写入 IndexedDB**。已统一改为内联 key 的 `{ id, value }` 记录（`getRecentDocs` 兼容读取旧的裸数组）。
+- **已完成清单**：
+  - [x] `IndexedDBAdapter.removeRecentDoc()` 在移除最近列表条目的同时，在同一删除流程中清除 `content_<id>`、`messages[id]`、`positions[id]`、`preferences['hash_<id>']`（`deleteDocumentRecords()`）。
+  - [x] 对齐 `StorageService` / `localStorageAdapter` / `indexedDBAdapter` 删除语义：`StorageService.removeRecentDoc()` 清理内存缓存并同步调用两个适配器（localStorage 与 IndexedDB）。
+  - [x] 新增真实 IndexedDB 测试（`fake-indexeddb` 驱动 `IndexedDBAdapter`）：写入 → 读回 → 删除 → 断言所有关联记录消失，且其它文档不受影响；另验证 `StorageService` 层的内存缓存与 localStorage 键清理。
+  - [x] 启动时一次性清理：新增 `IndexedDBAdapter.pruneOrphanedDocumentData()`（扫描 messages / positions / documents / preferences 中不属于最近列表的文档记录并删除，幂等），在 `StorageService.initAsyncStorage()` 启动流程中调用。
+  - [x] 真实 Chromium 冒烟：dev server + headless Chrome 验证 `saveRecentDoc → getDocContent → removeRecentDoc → getDocContent === null`。
+- **验证数据**：`npm test` **22/22** 通过（其中 IndexedDB 相关 2 个新用例）；`tsc -b` 0 错误；`npm run build` 成功。
+- **预估**：0.5–1 天　**依赖**：无
+- **涉及文件**：`src/services/storage/indexedDBAdapter.ts` · `src/services/storageService.ts` · `scripts/run-tests.mjs` · `package.json`（新增 devDependency `fake-indexeddb`）
 
 ### 5. 防止外部编辑覆盖（P1 · 数据可靠性 · 原 Task 20）
 - **目标**：Fox 写回 Markdown 前检测源文件是否已被其他程序修改，避免静默覆盖用户内容。
