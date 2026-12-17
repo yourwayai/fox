@@ -10,9 +10,9 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
-| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 2 / 8 | **25%** | 🚧 **进行中（P0 安全整改 Task 16 / 17 已完成，待 Task 18 起）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 3 / 8 | **38%** | 🚧 **进行中（P0 安全整改 + Task 18 依赖审计已完成，待 Task 19 起）** |
 
-> **基线实测（2026-12-17，P0 恢复后）**：`npm test` 20/20 通过 · Mermaid 浏览器安全回归页 4/4 通过（headless Chrome）· `cargo test` 2/2 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 914 KB 超出 500 KB 告警线）· `npm audit --omit=dev` 仍为 5 个漏洞（1 high DOMPurify 3.4.18 + 4 low 嵌套 KaTeX，待顺序 3 修复）。
+> **基线实测（2026-12-17，Task 18 后）**：`npm test` 20/20 通过 · Mermaid 浏览器安全回归页 4/4 通过 · KaTeX 渲染冒烟（display=1 / inline=3 / errors=0）通过 · `cargo test` 2/2 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 914 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
 
 ---
 
@@ -23,7 +23,7 @@
 | **0** | ✅ **处理工作区未提交回退（Task 16/17 前置阻塞）** | **P0 · 阻塞** | 已完成 | — |
 | 1 | ✅ Task 16 · 收紧 Mermaid 渲染安全边界 | P0 · 安全 | 已完成 | 顺序 0 |
 | 2 | ✅ Task 17 · 防止 macOS 公证凭据进入日志 | P0 · 安全 | 已完成 | 顺序 0 |
-| 3 | Task 18 · 修复依赖审计 high 漏洞 | P1 · 依赖 | 0.5 天 | 顺序 1（恢复 dompurify 依赖后） |
+| 3 | ✅ Task 18 · 修复依赖审计 high 漏洞 | P1 · 依赖 | 已完成 | 顺序 1（恢复 dompurify 依赖后） |
 | 4 | Task 19 · 完整清理 IndexedDB 文档数据 | P1 · 隐私 | 0.5–1 天 | — |
 | 5 | Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 1–2 天 | — |
 | 6 | Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 0.5–1 天 | 顺序 1–5 |
@@ -201,15 +201,14 @@
 - **验证结果**：`npm test` 20/20 通过；本地 `APPLE_ID=notary@example.com APPLE_PASSWORD=super-secret-app-password-123 APPLE_TEAM_ID=TEAMID9999 npm run notarize:macos -- --dry-run` 日志中凭据原文出现次数为 0，命令渲染为 `--apple-id [REDACTED] --password [REDACTED] --team-id [REDACTED]`。
 - **涉及文件**：`scripts/notarize-macos.mjs` · `.github/workflows/release.yml` · `scripts/run-tests.mjs`
 
-### 3. 修复依赖审计 high 漏洞（P1 · 依赖安全 · 原 Task 18）
+### ✅ 3. 修复依赖审计 high 漏洞（P1 · 依赖安全 · 原 Task 18 · 已完成 2026-12-17）
 - **目标**：消除生产依赖树中的 DOMPurify high 漏洞，并处理嵌套 KaTeX 低危告警。
 - **待办清单**：
-  - [ ] 将 `dompurify` 升级至 `>=3.5.0`（或升级 Mermaid 至包含修复版本的版本），消除 GHSA-hrxw-jjj6-2g2j。
-  - [ ] 通过 `overrides` 将 `micromark-extension-math` / `rehype-katex` 嵌套的 `katex` 提升至 `>=0.19`，并验证与 `rehype-katex@7` / `remark-math@6` 的兼容性；若冲突则记录取舍。
-  - [ ] 禁止直接执行 `npm audit fix --force`（会把 `rehype-katex` 降到 1.2.0，破坏公式渲染）。
-  - [ ] 重跑 `npm audit --omit=dev --audit-level=high`、`npm test`、`npm run build`，并冒烟 KaTeX 行内/块级公式与 Mermaid 渲染。
-- **验收标准**：high 漏洞归零；剩余低危有明确说明；公式与图表渲染正常。
-- **预估**：0.5 天　**依赖**：顺序 1（恢复 `dompurify` 依赖后）
+  - [x] 将 `dompurify` 由 `3.4.18` 升级至 `3.5.1`，消除 GHSA-hrxw-jjj6-2g2j（high）。
+  - [x] 在 `package.json` 增加 `"overrides": { "katex": "$katex" }`，将 `rehype-katex@7.0.1`、`micromark-extension-math@3.1.0`、`mermaid@12.3.0` 嵌套的 `katex` 统一去重提升至顶层 `0.19.1`；未发现与 `rehype-katex@7` / `remark-math@6` / `mermaid@12` 的兼容性问题。
+  - [x] 未使用 `npm audit fix --force`（避免 `rehype-katex` 被降级到 1.2.0）。
+  - [x] 重跑 `npm audit --omit=dev --audit-level=high`（**0 漏洞**）、`npm test`（20/20）、`npm run build`（通过），并用 headless Chrome 冒烟 KaTeX 行内/块级/矩阵公式（`display=1 inline=3 errors=0`）与 Mermaid 安全回归页（4/4 通过）。
+- **验收结果**：生产依赖审计 **0 漏洞**（原 1 high + 4 low 全部清零）；依赖树中 `dompurify@3.5.1`、`katex@0.19.1` 全量去重；公式与图表渲染正常。
 - **涉及文件**：`package.json` · `package-lock.json`
 
 ### 4. 完整清理 IndexedDB 文档数据（P1 · 隐私与数据可靠性 · 原 Task 19）
