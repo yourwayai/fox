@@ -33,6 +33,7 @@ import {
   registerWebWorkspaceFiles,
   readWebWorkspaceFile,
   clearWebWorkspaceFiles,
+  type WriteConflictDetails,
 } from '../utils/tauriBridge';
 
 interface SendQuestionOptions {
@@ -44,6 +45,18 @@ interface SendQuestionOptions {
 interface AppState {
   // Document state
   activeDocument: ActiveDocument | null;
+
+  // External-edit conflict (Task 20): present when Fox refused to overwrite a
+  // file that another program changed since it was opened. The UI offers
+  // overwrite / reload / merge.
+  pendingWriteConflict:
+    | (WriteConflictDetails & {
+        attemptedContent: string;
+        docId: string;
+        /** True when the attempt came from applying an AI patch (enables undo after overwrite). */
+        fromPatch?: boolean;
+      })
+    | null;
   recentDocs: RecentDocumentMeta[];
   readingProgress: number;
   readingScrollTop: number;
@@ -172,10 +185,63 @@ interface AppState {
   closePatchModal: () => void;
   undoLastPatch: () => Promise<void>;
   dismissLastPatchBanner: () => void;
+
+  // External-edit conflict resolution (Task 20)
+  /** Force-write the attempted content over the externally modified file. */
+  resolveWriteConflictOverwrite: () => Promise<void>;
+  /** Discard local changes and load the externally modified file into the editor. */
+  resolveWriteConflictReload: () => Promise<void>;
+  /** Replace the draft with an auto-merged version combining local + external changes. */
+  resolveWriteConflictMerge: () => void;
+  dismissWriteConflict: () => void;
 }
 
 let scrollPersistTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingScrollSave: { docId: string; progress: number; scrollTop: number } | null = null;
+
+/**
+ * Build a conservative merged draft when the user picks "合并" in the
+ * external-modification conflict banner.
+ *
+ * `base` is the content Fox originally opened, `external` is what is now on
+ * disk, `local` is the attempted (unsaved) edit. We start from the external
+ * content (which is already the source of truth on disk), then re-insert any
+ * lines the local edit added that are not already represented in the external
+ * content, and keep lines the external edit removed that the local side did
+ * not touch (i.e. were part of the base). The user reviews the result in the
+ * editor before saving, so a safe superset beats silently dropping either side.
+ */
+function mergeExternalAndLocalContent(base: string, external: string, local: string): string {
+  if (external === local) return external;
+  const externalLines = external.split('\n');
+  const localLines = local.split('\n');
+  const baseLines = base.split('\n');
+  const externalSet = new Set(externalLines);
+  const baseSet = new Set(baseLines);
+
+  // Lines introduced by the local edit (not present in external nor base).
+  const localAdditions = localLines.filter(
+    (line) => line.trim() !== '' && !externalSet.has(line) && !baseSet.has(line)
+  );
+  // Lines removed by the external edit that the local edit still expects to
+  // exist (they came from the base and remain in the local draft).
+  const externalRemovedButLocalKept = baseLines.filter(
+    (line) => line.trim() !== '' && !externalSet.has(line) && localLines.includes(line)
+  );
+
+  if (localAdditions.length === 0 && externalRemovedButLocalKept.length === 0) {
+    return external;
+  }
+
+  const merged: string[] = [...externalLines];
+  for (const line of externalRemovedButLocalKept) {
+    if (!merged.includes(line)) merged.push(line);
+  }
+  for (const line of localAdditions) {
+    if (!merged.includes(line)) merged.push(line);
+  }
+  return merged.join('\n');
+}
 
 function flushPendingScrollSave(get: () => AppState, set: (partial: Partial<AppState>) => void) {
   if (scrollPersistTimer) {
@@ -275,6 +341,7 @@ export const useAppStore = create<AppState>((set, get) => {
           editSaveNotice: null,
           pendingPatchModal: null,
           lastPrePatchSnapshot: null,
+          pendingWriteConflict: null,
         });
         return;
       }
@@ -317,6 +384,7 @@ export const useAppStore = create<AppState>((set, get) => {
               editSaveNotice: null,
               pendingPatchModal: null,
               lastPrePatchSnapshot: null,
+              pendingWriteConflict: null,
             }
           : {}),
       });
@@ -343,11 +411,15 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!recent) return;
 
       let content = StorageService.getDocContent(docId);
+      let fileContentHash: string | undefined;
+      let fileModifiedMs: number | undefined;
       if (recent.filePath && isTauriApp()) {
         try {
           const fresh = await readMarkdownFileFromPath(recent.filePath);
           if (fresh && fresh.content) {
             content = fresh.content;
+            fileContentHash = fresh.contentHash;
+            fileModifiedMs = fresh.modifiedMs;
           }
         } catch {
           // Fall back to cached content
@@ -363,6 +435,8 @@ export const useAppStore = create<AppState>((set, get) => {
             filePath: recent.filePath,
             content,
             contentHash,
+            fileContentHash,
+            fileModifiedMs,
             scrollProgress: recent.scrollProgress,
             scrollTop: recent.scrollTop,
           },
@@ -385,6 +459,8 @@ export const useAppStore = create<AppState>((set, get) => {
           filePath: file.path,
           content: file.content,
           contentHash,
+          fileContentHash: file.contentHash,
+          fileModifiedMs: file.modifiedMs,
           scrollProgress: 0,
           scrollTop: 0,
         },
@@ -1007,7 +1083,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (node.isDir) return;
       const ws = get().workspace;
 
-      let loaded: { path: string; name: string; content: string } | null = null;
+      let loaded: { path: string; name: string; content: string; contentHash?: string; modifiedMs?: number } | null = null;
       if (ws?.isWebSession || !isTauriApp()) {
         loaded = await readWebWorkspaceFile(node.relativePath);
       } else if (ws) {
@@ -1029,6 +1105,8 @@ export const useAppStore = create<AppState>((set, get) => {
           filePath: loaded.path,
           content: loaded.content,
           contentHash,
+          fileContentHash: loaded.contentHash,
+          fileModifiedMs: loaded.modifiedMs,
           scrollProgress: 0,
           scrollTop: 0,
         },
@@ -1043,6 +1121,7 @@ export const useAppStore = create<AppState>((set, get) => {
     editSaveNotice: null,
     lastPrePatchSnapshot: null,
     pendingPatchModal: null,
+    pendingWriteConflict: null,
 
     setIsEditMode: (edit) => {
       if (edit) {
@@ -1074,9 +1153,34 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ isSavingEdit: true, editSaveNotice: null });
 
       let writtenToDisk = false;
+      let payloadHash: string | undefined = doc.fileContentHash;
+      let payloadModifiedMs: number | undefined = doc.fileModifiedMs;
+
       if (isTauriApp() && doc.filePath) {
-        const res = await writeMarkdownFileNative(doc.filePath, newContent);
-        if (!res) {
+        const res = await writeMarkdownFileNative(doc.filePath, newContent, {
+          expectedHash: doc.fileContentHash,
+          expectedModifiedMs: doc.fileModifiedMs,
+        });
+
+        // External modification detected: abort the overwrite and hand the
+        // decision to the user (overwrite / reload / merge).
+        if (res && !res.ok && res.conflict) {
+          const conflict = res.conflict;
+          const message = conflict.message || '文件已被外部程序修改，已停止写入以避免覆盖你的内容。';
+          set({
+            isSavingEdit: false,
+            editSaveNotice: message,
+            pendingWriteConflict: {
+              ...conflict,
+              attemptedContent: newContent,
+              docId: doc.id,
+              fromPatch: options?.fromPatch,
+            },
+          });
+          return { ok: false, writtenToDisk: false, message };
+        }
+
+        if (!res || !res.ok) {
           set({
             isSavingEdit: false,
             editSaveNotice: '写回本地源文件失败，请检查文件是否存在或权限是否受限。',
@@ -1087,7 +1191,12 @@ export const useAppStore = create<AppState>((set, get) => {
             message: '写回本地源文件失败，请检查文件是否存在或权限是否受限。',
           };
         }
+
         writtenToDisk = true;
+        // Remember the new on-disk fingerprint + mtime so Fox's own writes
+        // are not mistaken for external edits on the next save.
+        payloadHash = res.payload?.contentHash ?? undefined;
+        payloadModifiedMs = res.payload?.modifiedMs ?? undefined;
       }
 
       const nextHash = computeContentHash(newContent);
@@ -1095,6 +1204,8 @@ export const useAppStore = create<AppState>((set, get) => {
         ...doc,
         content: newContent,
         contentHash: nextHash,
+        fileContentHash: payloadHash,
+        fileModifiedMs: payloadModifiedMs,
       };
 
       const meta: RecentDocumentMeta = {
@@ -1119,6 +1230,7 @@ export const useAppStore = create<AppState>((set, get) => {
         editDraftContent: newContent,
         recentDocs: StorageService.getRecentDocs(),
         isSavingEdit: false,
+        pendingWriteConflict: null,
         contentUpdatedNotice: false,
         editSaveNotice: message,
         lastPrePatchSnapshot: options?.fromPatch
@@ -1132,6 +1244,139 @@ export const useAppStore = create<AppState>((set, get) => {
 
       return { ok: true, writtenToDisk, message };
     },
+
+    resolveWriteConflictOverwrite: async () => {
+      const conflict = get().pendingWriteConflict;
+      const doc = get().activeDocument;
+      if (!conflict || !doc || conflict.docId !== doc.id || !doc.filePath) {
+        set({ pendingWriteConflict: null });
+        return;
+      }
+
+      set({ isSavingEdit: true });
+      const res = await writeMarkdownFileNative(doc.filePath, conflict.attemptedContent, {
+        expectedHash: conflict.actualHash,
+        expectedModifiedMs: conflict.actualModifiedMs,
+        forceWrite: true,
+      });
+
+      if (!res || !res.ok) {
+        const message = '覆盖写入失败，请检查文件权限或磁盘状态。';
+        set({ isSavingEdit: false, editSaveNotice: message });
+        return;
+      }
+
+      const nextHash = computeContentHash(conflict.attemptedContent);
+      const updatedDoc: ActiveDocument = {
+        ...doc,
+        content: conflict.attemptedContent,
+        contentHash: nextHash,
+        fileContentHash: res.payload?.contentHash,
+        fileModifiedMs: res.payload?.modifiedMs,
+      };
+      const meta: RecentDocumentMeta = {
+        id: updatedDoc.id,
+        name: updatedDoc.name,
+        filePath: updatedDoc.filePath,
+        contentHash: nextHash,
+        lastOpenedAt: Date.now(),
+        scrollProgress: get().readingProgress,
+        scrollTop: get().readingScrollTop,
+        contentPreview: conflict.attemptedContent.slice(0, 100),
+      };
+      StorageService.saveDocHash(updatedDoc.id, nextHash);
+      StorageService.saveRecentDoc(meta, conflict.attemptedContent);
+
+      set({
+        activeDocument: updatedDoc,
+        editDraftContent: conflict.attemptedContent,
+        recentDocs: StorageService.getRecentDocs(),
+        pendingWriteConflict: null,
+        isSavingEdit: false,
+        editSaveNotice: '已覆盖写入本地源文件',
+        // Keep the patch undo affordance alive when the forced write came
+        // from applying an AI patch: the snapshot records the pre-patch doc
+        // content so "撤销上次 Patch" can still restore it.
+        lastPrePatchSnapshot: conflict.fromPatch
+          ? { docId: updatedDoc.id, content: doc.content, writtenToDisk: true }
+          : get().lastPrePatchSnapshot,
+      });
+    },
+
+    resolveWriteConflictReload: async () => {
+      const conflict = get().pendingWriteConflict;
+      const doc = get().activeDocument;
+      if (!conflict || !doc || conflict.docId !== doc.id) {
+        set({ pendingWriteConflict: null });
+        return;
+      }
+
+      const externalContent = conflict.currentContent;
+      const nextHash = computeContentHash(externalContent);
+      const updatedDoc: ActiveDocument = {
+        ...doc,
+        content: externalContent,
+        contentHash: nextHash,
+        fileContentHash: conflict.actualHash,
+        fileModifiedMs: conflict.actualModifiedMs,
+      };
+      const meta: RecentDocumentMeta = {
+        id: updatedDoc.id,
+        name: updatedDoc.name,
+        filePath: updatedDoc.filePath,
+        contentHash: nextHash,
+        lastOpenedAt: Date.now(),
+        scrollProgress: get().readingProgress,
+        scrollTop: get().readingScrollTop,
+        contentPreview: externalContent.slice(0, 100),
+      };
+      StorageService.saveDocHash(updatedDoc.id, nextHash);
+      StorageService.saveRecentDoc(meta, externalContent);
+
+      set({
+        activeDocument: updatedDoc,
+        editDraftContent: externalContent,
+        recentDocs: StorageService.getRecentDocs(),
+        pendingWriteConflict: null,
+        editSaveNotice: '已重新载入磁盘上的最新文件内容（本地未写入的修改已放弃）',
+        lastPrePatchSnapshot: null,
+      });
+    },
+
+    resolveWriteConflictMerge: () => {
+      const conflict = get().pendingWriteConflict;
+      const doc = get().activeDocument;
+      if (!conflict || !doc || conflict.docId !== doc.id) {
+        set({ pendingWriteConflict: null });
+        return;
+      }
+
+      // Merge strategy: keep the external file's current content as the base,
+      // then re-apply the lines that only exist in the local attempted edit
+      // (a simple 3-way style union so neither side's text is lost). The user
+      // reviews the merged draft in the editor before saving.
+      const merged = mergeExternalAndLocalContent(
+        doc.content,
+        conflict.currentContent,
+        conflict.attemptedContent
+      );
+
+      set({
+        // Point the doc's tracked on-disk state at what is actually on disk now
+        // so the follow-up save of the merged draft passes the conflict check.
+        activeDocument: {
+          ...doc,
+          fileContentHash: conflict.actualHash,
+          fileModifiedMs: conflict.actualModifiedMs,
+        },
+        isEditMode: true,
+        editDraftContent: merged,
+        pendingWriteConflict: null,
+        editSaveNotice: '已合并外部修改与本地草稿，请检查后点击保存写回',
+      });
+    },
+
+    dismissWriteConflict: () => set({ pendingWriteConflict: null, isSavingEdit: false }),
 
     openPatchModal: (payload) => set({ pendingPatchModal: payload }),
     closePatchModal: () => set({ pendingPatchModal: null }),

@@ -308,6 +308,11 @@ export const MarkdownReader: React.FC = () => {
   const isSavingEdit = useAppStore((s) => s.isSavingEdit);
   const editSaveNotice = useAppStore((s) => s.editSaveNotice);
   const lastPrePatchSnapshot = useAppStore((s) => s.lastPrePatchSnapshot);
+  const pendingWriteConflict = useAppStore((s) => s.pendingWriteConflict);
+  const resolveWriteConflictOverwrite = useAppStore((s) => s.resolveWriteConflictOverwrite);
+  const resolveWriteConflictReload = useAppStore((s) => s.resolveWriteConflictReload);
+  const resolveWriteConflictMerge = useAppStore((s) => s.resolveWriteConflictMerge);
+  const dismissWriteConflict = useAppStore((s) => s.dismissWriteConflict);
   const setIsEditMode = useAppStore((s) => s.setIsEditMode);
   const setEditDraftContent = useAppStore((s) => s.setEditDraftContent);
   const clearEditSaveNotice = useAppStore((s) => s.clearEditSaveNotice);
@@ -1051,6 +1056,58 @@ export const MarkdownReader: React.FC = () => {
               className="px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors"
             >
               完成
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* External-Modification Conflict Banner (Task 20): overwrite / reload / merge */}
+      {pendingWriteConflict && pendingWriteConflict.docId === activeDocId && (
+        <div
+          role="alert"
+          className="px-4 py-2 border-b border-amber-300/90 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 select-none flex-shrink-0"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-semibold">检测到源文件已被外部程序修改，已停止写入以避免覆盖</div>
+              <div className="text-amber-700 dark:text-amber-300/90">
+                请选择：覆盖（用当前编辑内容替换磁盘文件）· 重新载入（放弃本地修改，读取最新文件）· 合并（保留双方改动到草稿供检查）
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => void resolveWriteConflictOverwrite()}
+              disabled={isSavingEdit}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 transition-colors"
+            >
+              覆盖
+            </button>
+            <button
+              type="button"
+              onClick={() => void resolveWriteConflictReload()}
+              disabled={isSavingEdit}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-amber-900 dark:text-amber-100 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
+            >
+              重新载入
+            </button>
+            <button
+              type="button"
+              onClick={() => resolveWriteConflictMerge()}
+              disabled={isSavingEdit}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-amber-900 dark:text-amber-100 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
+            >
+              合并
+            </button>
+            <button
+              type="button"
+              onClick={() => dismissWriteConflict()}
+              className="p-0.5 text-amber-600/70 hover:text-amber-900 dark:hover:text-amber-100 rounded"
+              title="关闭提示"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

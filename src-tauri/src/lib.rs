@@ -37,6 +37,42 @@ pub struct WorkspaceFilePayload {
   pub path: String,
   pub name: String,
   pub content: String,
+  /// FNV-1a 64-bit hash of the content, used by the frontend to call the
+  /// third-party-modification detector before writing.
+  #[serde(default)]
+  pub content_hash: String,
+  /// Last modification time in milliseconds since the Unix epoch.
+  #[serde(default)]
+  pub modified_ms: u64,
+}
+
+/// Error payload returned by write_markdown_file when the source file was
+/// modified by another program since it was opened. Frontend catches this as
+/// `error.kind === "externalModification"` and offers overwrite/reload/merge.
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteConflictError {
+  pub kind: String,
+  pub message: String,
+  pub actual_hash: String,
+  pub expected_hash: String,
+  pub actual_modified_ms: u64,
+  pub expected_modified_ms: u64,
+  pub current_content: String,
+}
+
+impl WriteConflictError {
+  fn new(message: String, actual_hash: String, expected_hash: String, actual_modified_ms: u64, expected_modified_ms: u64, current_content: String) -> Self {
+    Self {
+      kind: "externalModification".to_string(),
+      message,
+      actual_hash,
+      expected_hash,
+      actual_modified_ms,
+      expected_modified_ms,
+      current_content,
+    }
+  }
 }
 
 fn is_ignored_workspace_dir(name: &str) -> bool {
@@ -68,6 +104,65 @@ fn is_markdown_extension(path: &Path, allow_txt: bool) -> bool {
     }
     None => false,
   }
+}
+
+/// FNV-1a 64-bit hash rendered as 16 lowercase hex chars. Stable across
+/// runs/platforms (unlike `DefaultHasher`), good enough for change detection.
+fn content_fingerprint(content: &str) -> String {
+  let mut hash: u64 = 0xcbf29ce484222325;
+  for byte in content.as_bytes() {
+    hash ^= *byte as u64;
+    hash = hash.wrapping_mul(0x100000001b3);
+  }
+  format!("{:016x}", hash)
+}
+
+fn modified_ms(metadata: &fs::Metadata) -> u64 {
+  metadata
+    .modified()
+    .ok()
+    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+    .map(|d| d.as_millis() as u64)
+    .unwrap_or(0)
+}
+
+/// Atomically replace `dest` with `content`: write a same-directory temp file,
+/// fsync it, then rename over the target. On any failure the temp file is
+/// removed so a crash or partial write never leaves a half-written document.
+fn atomic_write_file(dest: &Path, content: &[u8]) -> Result<(), String> {
+  let parent = dest
+    .parent()
+    .ok_or_else(|| "目标文件没有父目录".to_string())?;
+  let file_name = dest
+    .file_name()
+    .and_then(|n| n.to_str())
+    .ok_or_else(|| "目标文件名无效".to_string())?;
+  let uniq = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|d| d.as_nanos())
+    .unwrap_or(0);
+  let tmp_path = parent.join(format!(".{}.fox-tmp-{}-{}", file_name, std::process::id(), uniq));
+
+  let write_res = (|| -> Result<(), String> {
+    let mut file = fs::File::create(&tmp_path).map_err(|e| format!("创建临时文件失败: {}", e))?;
+    use std::io::Write;
+    file
+      .write_all(content)
+      .map_err(|e| format!("写入临时文件失败: {}", e))?;
+    file.sync_all().map_err(|e| format!("同步临时文件失败: {}", e))?;
+    drop(file);
+    // Preserve the original file's permissions when possible.
+    if let Ok(meta) = fs::metadata(dest) {
+      let _ = fs::set_permissions(&tmp_path, meta.permissions());
+    }
+    fs::rename(&tmp_path, dest).map_err(|e| format!("替换目标文件失败: {}", e))?;
+    Ok(())
+  })();
+
+  if write_res.is_err() {
+    let _ = fs::remove_file(&tmp_path);
+  }
+  write_res
 }
 
 fn sort_workspace_nodes(nodes: &mut [WorkspaceNode]) {
@@ -227,15 +322,34 @@ fn read_workspace_markdown_file(
     .unwrap_or("Untitled.md")
     .to_string();
 
+  let fresh_meta = fs::metadata(&canonical_file).unwrap_or(metadata);
   Ok(WorkspaceFilePayload {
     path: canonical_file.to_string_lossy().to_string(),
     name,
-    content,
+    content: content.clone(),
+    content_hash: content_fingerprint(&content),
+    modified_ms: modified_ms(&fresh_meta),
   })
 }
 
+/// Result of a write attempt: either success or an external-modification
+/// conflict that the frontend must resolve (overwrite / reload / merge).
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteMarkdownResult {
+  pub ok: bool,
+  pub payload: Option<WorkspaceFilePayload>,
+  pub conflict: Option<WriteConflictError>,
+}
+
 #[tauri::command]
-fn write_markdown_file(file_path: String, content: String) -> Result<WorkspaceFilePayload, String> {
+fn write_markdown_file(
+  file_path: String,
+  content: String,
+  expected_hash: Option<String>,
+  expected_modified_ms: Option<u64>,
+  force_write: Option<bool>,
+) -> Result<WriteMarkdownResult, String> {
   let canonical_file = fs::canonicalize(&file_path)
     .map_err(|e| format!("无法定位源文件 \"{}\": {}", file_path, e))?;
 
@@ -251,7 +365,43 @@ fn write_markdown_file(file_path: String, content: String) -> Result<WorkspaceFi
     return Err("内容超过 10 MB 大小限制，无法写入".to_string());
   }
 
-  fs::write(&canonical_file, content.as_bytes())
+  // Detect modifications made by other programs since Fox opened the file.
+  // The caller passes the hash + mtime it saw; if the file changed and the
+  // caller did not ask to force-write, return a conflict instead of
+  // clobbering the user's external edits.
+  if force_write != Some(true) && (expected_hash.is_some() || expected_modified_ms.is_some()) {
+    let current = fs::read_to_string(&canonical_file)
+      .map_err(|e| format!("读取源文件失败: {}", e))?;
+    let current_hash = content_fingerprint(&current);
+    let actual_meta = fs::metadata(&canonical_file)
+      .map_err(|e| format!("读取文件信息失败: {}", e))?;
+    let actual_modified = modified_ms(&actual_meta);
+
+    let hash_changed = expected_hash
+      .as_ref()
+      .map(|h| !h.is_empty() && *h != current_hash)
+      .unwrap_or(false);
+    let mtime_changed = expected_modified_ms
+      .map(|m| m > 0 && m != actual_modified)
+      .unwrap_or(false);
+
+    if hash_changed || mtime_changed {
+      return Ok(WriteMarkdownResult {
+        ok: false,
+        payload: None,
+        conflict: Some(WriteConflictError::new(
+          "文件已被外部程序修改，已停止写入以避免覆盖你的内容。".to_string(),
+          current_hash,
+          expected_hash.unwrap_or_default(),
+          actual_modified,
+          expected_modified_ms.unwrap_or(0),
+          current,
+        )),
+      });
+    }
+  }
+
+  atomic_write_file(&canonical_file, content.as_bytes())
     .map_err(|e| format!("写入源文件失败: {}", e))?;
 
   let name = canonical_file
@@ -260,10 +410,19 @@ fn write_markdown_file(file_path: String, content: String) -> Result<WorkspaceFi
     .unwrap_or("Untitled.md")
     .to_string();
 
-  Ok(WorkspaceFilePayload {
-    path: canonical_file.to_string_lossy().to_string(),
-    name,
-    content,
+  let meta = fs::metadata(&canonical_file)
+    .map_err(|e| format!("读取文件信息失败: {}", e))?;
+
+  Ok(WriteMarkdownResult {
+    ok: true,
+    payload: Some(WorkspaceFilePayload {
+      path: canonical_file.to_string_lossy().to_string(),
+      name,
+      content: content.clone(),
+      content_hash: content_fingerprint(&content),
+      modified_ms: modified_ms(&meta),
+    }),
+    conflict: None,
   })
 }
 
@@ -441,16 +600,202 @@ mod tests {
 
     // Write markdown file back to disk
     let guide_path = doc_children[0].path.clone();
-    let updated_res = write_markdown_file(guide_path.clone(), "# Updated Guide\nNew body".to_string()).unwrap();
-    assert_eq!(updated_res.name, "guide.md");
+    let updated_res = write_markdown_file(
+      guide_path.clone(),
+      "# Updated Guide\nNew body".to_string(),
+      None,
+      None,
+      None,
+    )
+    .unwrap();
+    assert!(updated_res.ok);
+    assert_eq!(updated_res.payload.unwrap().name, "guide.md");
     assert_eq!(fs::read_to_string(&guide_path).unwrap(), "# Updated Guide\nNew body");
 
     // Writing to non-markdown file must be rejected
     let write_non_md = write_markdown_file(
       ws_root.join("image.png").to_string_lossy().to_string(),
       "bad".to_string(),
+      None,
+      None,
+      None,
     );
     assert!(write_non_md.is_err(), "Writing non-markdown file must be rejected");
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_write_detects_external_modification() {
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_write_conflict_{}", uniq));
+    fs::create_dir_all(&base).unwrap();
+    let path = base.join("note.md");
+    fs::write(&path, "# Original\nbody").unwrap();
+
+    let read = read_workspace_markdown_file(
+      base.to_string_lossy().to_string(),
+      path.to_string_lossy().to_string(),
+    )
+    .unwrap();
+    assert!(!read.content_hash.is_empty(), "read must return a content fingerprint");
+
+    // Another program edits the file after Fox opened it
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(&path, "# External edit\nnewer body").unwrap();
+
+    let res = write_markdown_file(
+      path.to_string_lossy().to_string(),
+      "# Fox edit".to_string(),
+      Some(read.content_hash.clone()),
+      Some(read.modified_ms),
+      None,
+    )
+    .unwrap();
+    assert!(!res.ok, "conflicting write must be refused");
+    let conflict = res.conflict.expect("conflict details expected");
+    assert_eq!(conflict.kind, "externalModification");
+    assert_eq!(conflict.current_content, "# External edit\nnewer body");
+    assert_eq!(conflict.expected_hash, read.content_hash);
+    assert_eq!(conflict.actual_hash, content_fingerprint("# External edit\nnewer body"));
+    // The external edit must still be intact
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# External edit\nnewer body");
+
+    // Force-writing over the conflict succeeds and is atomic
+    let forced = write_markdown_file(
+      path.to_string_lossy().to_string(),
+      "# Fox edit".to_string(),
+      Some(read.content_hash.clone()),
+      Some(read.modified_ms),
+      Some(true),
+    )
+    .unwrap();
+    assert!(forced.ok);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Fox edit");
+    let payload = forced.payload.unwrap();
+    assert_eq!(payload.content_hash, content_fingerprint("# Fox edit"));
+    // No temp files left behind
+    let leftovers: Vec<_> = fs::read_dir(&base)
+      .unwrap()
+      .filter_map(|e| e.ok())
+      .filter(|e| e.file_name().to_string_lossy().contains("fox-tmp"))
+      .collect();
+    assert!(leftovers.is_empty(), "temp file must not remain after atomic write");
+
+    // Matching hash allows a normal write
+    let ok = write_markdown_file(
+      path.to_string_lossy().to_string(),
+      "# Fox edit 2".to_string(),
+      Some(payload.content_hash.clone()),
+      Some(payload.modified_ms),
+      None,
+    )
+    .unwrap();
+    assert!(ok.ok);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Fox edit 2");
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_atomic_write_replaces_content_and_cleans_temp() {
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_atomic_write_{}", uniq));
+    fs::create_dir_all(&base).unwrap();
+    let dest = base.join("doc.md");
+    fs::write(&dest, "old content").unwrap();
+
+    atomic_write_file(&dest, b"new content").unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "new content");
+
+    // Only the destination should exist (no half-written temp leftovers)
+    let entries: Vec<_> = fs::read_dir(&base)
+      .unwrap()
+      .filter_map(|e| e.ok())
+      .map(|e| e.file_name().to_string_lossy().to_string())
+      .collect();
+    assert_eq!(entries, vec!["doc.md".to_string()]);
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_save_failure_keeps_original_and_leaves_no_temp() {
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_save_failure_{}", uniq));
+    fs::create_dir_all(&base).unwrap();
+    let dest = base.join("doc.md");
+    fs::write(&dest, "# Original\nkeep me").unwrap();
+
+    // A destination that is a directory makes the final rename fail. The temp
+    // file written next to it must be cleaned up and the original untouched.
+    let blocker = base.join("blocked.md");
+    fs::create_dir_all(&blocker).unwrap();
+    let err = atomic_write_file(&blocker, b"should not persist");
+    assert!(err.is_err(), "rename onto a directory must fail");
+
+    let leftovers: Vec<_> = fs::read_dir(&base)
+      .unwrap()
+      .filter_map(|e| e.ok())
+      .filter(|e| e.file_name().to_string_lossy().contains("fox-tmp"))
+      .collect();
+    assert!(leftovers.is_empty(), "temp file must be removed after a failed write");
+    // The directory that blocked the rename is still empty (nothing written inside it)
+    assert_eq!(fs::read_dir(&blocker).unwrap().count(), 0, "blocker must remain untouched");
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "# Original\nkeep me");
+
+    // Writing to a path whose parent does not exist also fails without panic.
+    let missing_parent = base.join("no_such_dir").join("doc.md");
+    assert!(atomic_write_file(&missing_parent, b"x").is_err());
+
+    // write_markdown_file on a missing file returns Err and creates nothing.
+    let missing = base.join("ghost.md");
+    let res = write_markdown_file(
+      missing.to_string_lossy().to_string(),
+      "# Ghost".to_string(),
+      None,
+      None,
+      None,
+    );
+    assert!(res.is_err(), "writing to a missing file must fail");
+    assert!(!missing.exists(), "failed write must not create the target");
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_interrupted_write_never_leaves_half_written_file() {
+    // Simulate an interrupted write: the temp file exists (as if the process
+    // crashed after File::create but before rename) and the destination still
+    // holds the previous complete content. The destination must stay intact.
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_interrupted_{}", uniq));
+    fs::create_dir_all(&base).unwrap();
+    let dest = base.join("doc.md");
+    fs::write(&dest, "complete v1").unwrap();
+
+    let tmp = base.join(".doc.md.fox-tmp-999-0");
+    fs::write(&tmp, "partial v2 ...").unwrap();
+
+    // While the interrupted temp file sits beside it, the real file is untouched.
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "complete v1");
+
+    // A subsequent successful atomic write replaces the target and leaves the
+    // destination consistent; the stale temp is unrelated to the new write.
+    atomic_write_file(&dest, b"complete v2").unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "complete v2");
 
     let _ = fs::remove_dir_all(&base);
   }

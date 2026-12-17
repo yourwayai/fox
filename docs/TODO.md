@@ -10,9 +10,9 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
-| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 4 / 8 | **50%** | 🚧 **进行中（P0 安全整改 + Task 18/19 已完成，待 Task 20 起）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 5 / 8 | **63%** | 🚧 **进行中（P0 安全整改 + Task 18/19/20 已完成，待 Task 21 起）** |
 
-> **基线实测（2026-12-17，Task 19 后）**：`npm test` 22/22 通过（含新增 IndexedDB / StorageService 删除语义用例）· 真实 Chromium IndexedDB 冒烟通过 · Mermaid 浏览器安全回归页 4/4 通过 · `cargo test` 2/2 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 919 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
+> **基线实测（2026-12-17，Task 20 后）**：`npm test` 24/24 通过（新增外部编辑冲突/覆盖/重载/合并 + 原子写契约用例）· `cargo test` 6/6 通过（新增外部修改、保存失败、写入中断用例）· Mermaid 浏览器安全回归页 4/4 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 925 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
 
 ---
 
@@ -25,7 +25,7 @@
 | 2 | ✅ Task 17 · 防止 macOS 公证凭据进入日志 | P0 · 安全 | 已完成 | 顺序 0 |
 | 3 | ✅ Task 18 · 修复依赖审计 high 漏洞 | P1 · 依赖 | 已完成 | 顺序 1（恢复 dompurify 依赖后） |
 | 4 | ✅ Task 19 · 完整清理 IndexedDB 文档数据 | P1 · 隐私 | 已完成 | — |
-| 5 | Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 1–2 天 | — |
+| 5 | ✅ Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 已完成 | — |
 | 6 | Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 0.5–1 天 | 顺序 1–5 |
 | 7 | Task 14 · 规划书 9.4 用户验证访谈 | 验收 | 3–5 天（外部） | 最新代码部署至线上 |
 | 8 | Task 15 · P2 布局打磨与正式签名发布 v0.2.1 | P2 | 1 天 | 顺序 7 |
@@ -223,16 +223,18 @@
 - **预估**：0.5–1 天　**依赖**：无
 - **涉及文件**：`src/services/storage/indexedDBAdapter.ts` · `src/services/storageService.ts` · `scripts/run-tests.mjs` · `package.json`（新增 devDependency `fake-indexeddb`）
 
-### 5. 防止外部编辑覆盖（P1 · 数据可靠性 · 原 Task 20）
+### 5. ✅ 防止外部编辑覆盖（P1 · 数据可靠性 · 原 Task 20）— 已完成
 - **目标**：Fox 写回 Markdown 前检测源文件是否已被其他程序修改，避免静默覆盖用户内容。
-- **待办清单**：
-  - [ ] 打开文件时记录内容哈希与文件修改时间（Rust 端返回 metadata）。
-  - [ ] 写回前重新读取或检查文件状态，发现外部修改时中止自动覆盖，提供「覆盖 / 重新载入 / 合并」三选一。
-  - [ ] `write_markdown_file` 改为同目录临时文件写入 + `fs::rename` 原子替换，失败时清理临时文件。
-  - [ ] 增加外部修改、Patch 撤销、保存失败与写入中断的测试。
-- **验收标准**：外部修改场景不丢用户内容；写入中断不产生半截文件。
-- **预估**：1–2 天
-- **涉及文件**：`src/store/useAppStore.ts` · `src-tauri/src/lib.rs` · `src/utils/tauriBridge.ts` · `scripts/run-tests.mjs`
+- **已完成清单**：
+  - [x] 打开文件时记录内容指纹与文件修改时间：Rust `read_workspace_markdown_file` 返回 `content_hash`（FNV-1a 64-bit，与前端 `fnv1a64Hex` 逐字节一致）与 `modified_ms`；前端 `openMarkdownFileNative` / `readMarkdownFileFromPath` 通过 `fs.stat` 补 mtime 并用 `fnv1a64Hex` 计算指纹（capability 增加 `fs:allow-stat`）。`ActiveDocument` 新增 `fileContentHash` / `fileModifiedMs` 随打开、保存、重载、合并持续更新。
+  - [x] 写回前重新检查文件状态：`write_markdown_file(file_path, content, expected_hash?, expected_modified_ms?, force_write?)` 若哈希或 mtime 不一致且未强制写入，返回 `WriteMarkdownResult { ok: false, conflict: WriteConflictError{ kind: "externalModification", currentContent, ... } }`，绝不覆盖磁盘。
+  - [x] 冲突时中止自动覆盖并三选一：`MarkdownReader` 顶部琥珀色横幅（`role="alert"`）提供 **覆盖**（`forceWrite: true` 重写并刷新指纹/mtime）、**重新载入**（放弃本地修改、载入磁盘最新内容并同步指纹/mtime）、**合并**（以磁盘内容为基准保留双方新增行，进入编辑草稿供人工检查后再保存；合并后跟踪状态指向实际磁盘指纹，后续保存不再冲突）。Patch 弹窗遇到冲突会关闭弹窗让位给横幅。
+  - [x] `write_markdown_file` 改为 `atomic_write_file`：同目录临时文件 `.{name}.fox-tmp-{pid}-{nanos}` → `write_all` → `sync_all` → 复制原文件权限 → `fs::rename` 原子替换；任一步失败删除临时文件，原文件保持完整。
+  - [x] Patch 撤销保持可用：冲突来自 Patch 时记录 `fromPatch`，强制覆盖后仍写入 `lastPrePatchSnapshot`，「撤销上次 Patch」可恢复补丁前内容。
+  - [x] 测试：Rust 新增 `test_write_detects_external_modification`（外部修改返回冲突且磁盘内容不变、`forceWrite` 成功且无临时文件残留、匹配哈希可正常写）、`test_save_failure_keeps_original_and_leaves_no_temp`（rename 失败/目录不存在/文件缺失时原文件完好、无临时文件）、`test_interrupted_write_never_leaves_half_written_file`（残留临时文件不影响目标文件完整性）、`test_atomic_write_replaces_content_and_cleans_temp`；前端新增 2 个用例通过真实 store + 真实 bridge 驱动 fake Tauri invoke 走完「外部修改 → 拒绝写入 → 重新载入 / 覆盖 / 合并 → 补丁撤销 → 保存失败」全链路，并校验 JS/Rust 指纹已知答案一致与源码契约（临时文件、rename、cleanup、三选一 UI）。
+- **验收结果**：外部修改场景磁盘内容零丢失；写入中断/失败不产生半截文件且无临时文件残留；`npm test` **24/24**、`cargo test` **6/6**、`tsc -b` 0 错误、`npm run build` 成功。
+- **预估**：1–2 天　**依赖**：无
+- **涉及文件**：`src-tauri/src/lib.rs` · `src-tauri/capabilities/default.json` · `src/utils/tauriBridge.ts` · `src/types/index.ts` · `src/store/useAppStore.ts` · `src/components/MarkdownReader.tsx` · `src/components/DiffPatchModal.tsx` · `src/App.tsx` · `scripts/run-tests.mjs`
 
 ### 6. 补齐 CI 质量与安全门禁（P1 · 工程质量 · 原 Task 21）
 - **目标**：在合并和发布前自动验证 Rust 后端、依赖安全和桌面构建，而不是只验证前端。

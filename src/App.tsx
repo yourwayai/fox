@@ -140,6 +140,8 @@ export const App: React.FC = () => {
               filePath: file.path,
               content: file.content,
               contentHash,
+              fileContentHash: file.contentHash,
+              fileModifiedMs: file.modifiedMs,
               scrollProgress: 0,
               scrollTop: 0,
             },

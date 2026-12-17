@@ -92,6 +92,12 @@ export const DiffPatchModal: React.FC = () => {
     const res = await saveDocumentContent(nextFullContent, { fromPatch: true });
     setIsApplying(false);
     if (!res.ok) {
+      // If the save was refused because the file changed on disk, close this
+      // modal so the conflict banner (overwrite / reload / merge) is visible.
+      if (useAppStore.getState().pendingWriteConflict) {
+        closePatchModal();
+        return;
+      }
       setErrorMsg(res.message);
       return;
     }

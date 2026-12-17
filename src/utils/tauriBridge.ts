@@ -13,6 +13,24 @@ export const FOX_KEYCHAIN_SERVICE = 'ai.yourway.fox';
 export const KEYCHAIN_PLACEHOLDER = '[KEYCHAIN_SECURED]';
 
 /**
+ * FNV-1a 64-bit content fingerprint rendered as 16 lowercase hex chars.
+ * Must stay byte-for-byte identical to `content_fingerprint` in
+ * `src-tauri/src/lib.rs` so the frontend and the native conflict check agree
+ * on what "unchanged" means. Operates on UTF-8 bytes, not UTF-16 code units.
+ */
+export function fnv1a64Hex(content: string): string {
+  const bytes = new TextEncoder().encode(content);
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = (1n << 64n) - 1n;
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+/**
  * Check if OS Keychain / Credential Manager is available in current environment
  */
 export async function isKeychainSupported(): Promise<boolean> {
@@ -82,15 +100,25 @@ export async function deleteSecureCredential(key: string): Promise<boolean> {
 }
 
 
+export interface NativeTextFile {
+  path: string;
+  name: string;
+  content: string;
+  /** Native FNV-1a content fingerprint returned by Rust (when available). */
+  contentHash?: string;
+  /** On-disk mtime in ms since epoch returned by Rust (when available). */
+  modifiedMs?: number;
+}
+
 /**
  * Open native system file picker to select a Markdown file
  */
-export async function openMarkdownFileNative(): Promise<{ path: string; name: string; content: string } | null> {
+export async function openMarkdownFileNative(): Promise<NativeTextFile | null> {
   if (!isTauriApp()) return null;
 
   try {
     const { open } = await import('@tauri-apps/plugin-dialog');
-    const { readTextFile } = await import('@tauri-apps/plugin-fs');
+    const { readTextFile, stat } = await import('@tauri-apps/plugin-fs');
 
     const selected = await open({
       multiple: false,
@@ -109,11 +137,22 @@ export async function openMarkdownFileNative(): Promise<{ path: string; name: st
 
     const content = await readTextFile(selected);
     const fileName = selected.split(/[/\\]/).pop() || 'Untitled.md';
+    let modifiedMs: number | undefined;
+    try {
+      const info = await stat(selected);
+      const mtime = (info as { mtime?: Date | string | null }).mtime;
+      if (mtime instanceof Date) modifiedMs = mtime.getTime();
+      else if (typeof mtime === 'string') modifiedMs = Date.parse(mtime) || undefined;
+    } catch {
+      // mtime is best-effort; hash comparison still protects the file
+    }
 
     return {
       path: selected,
       name: fileName,
       content,
+      contentHash: fnv1a64Hex(content),
+      modifiedMs,
     };
   } catch (err) {
     console.error('[tauriBridge] Failed to open native markdown file:', err);
@@ -124,18 +163,29 @@ export async function openMarkdownFileNative(): Promise<{ path: string; name: st
 /**
  * Read markdown file from an absolute disk path directly (e.g. drag & drop or recent list)
  */
-export async function readMarkdownFileFromPath(filePath: string): Promise<{ path: string; name: string; content: string } | null> {
+export async function readMarkdownFileFromPath(filePath: string): Promise<NativeTextFile | null> {
   if (!isTauriApp()) return null;
 
   try {
-    const { readTextFile } = await import('@tauri-apps/plugin-fs');
+    const { readTextFile, stat } = await import('@tauri-apps/plugin-fs');
     const content = await readTextFile(filePath);
     const fileName = filePath.split(/[/\\]/).pop() || 'Untitled.md';
+    let modifiedMs: number | undefined;
+    try {
+      const info = await stat(filePath);
+      const mtime = (info as { mtime?: Date | string | null }).mtime;
+      if (mtime instanceof Date) modifiedMs = mtime.getTime();
+      else if (typeof mtime === 'string') modifiedMs = Date.parse(mtime) || undefined;
+    } catch {
+      // mtime is best-effort; hash comparison still protects the file
+    }
 
     return {
       path: filePath,
       name: fileName,
       content,
+      contentHash: fnv1a64Hex(content),
+      modifiedMs,
     };
   } catch (err) {
     console.error(`[tauriBridge] Failed to read file from path "${filePath}":`, err);
@@ -155,6 +205,24 @@ interface RustWorkspaceFilePayload {
   path: string;
   name: string;
   content: string;
+  contentHash?: string;
+  modifiedMs?: number;
+}
+
+export interface WriteConflictDetails {
+  kind: 'externalModification' | string;
+  message: string;
+  actualHash: string;
+  expectedHash: string;
+  actualModifiedMs: number;
+  expectedModifiedMs: number;
+  currentContent: string;
+}
+
+export interface WriteMarkdownResult {
+  ok: boolean;
+  payload: RustWorkspaceFilePayload | null;
+  conflict: WriteConflictDetails | null;
 }
 
 /**
@@ -207,11 +275,11 @@ export async function scanWorkspaceMarkdownNative(rootPath: string): Promise<Wor
 export async function readWorkspaceFileNative(
   rootPath: string,
   filePath: string
-): Promise<{ path: string; name: string; content: string } | null> {
+): Promise<NativeTextFile | null> {
   if (!isTauriApp() || !rootPath || !filePath) return null;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<RustWorkspaceFilePayload>('read_workspace_markdown_file', {
+    return await invoke<NativeTextFile>('read_workspace_markdown_file', {
       rootPath,
       filePath,
     });
@@ -223,17 +291,26 @@ export async function readWorkspaceFileNative(
 
 /**
  * Write updated Markdown content back to an existing local file on disk (Tauri desktop mode).
+ *
+ * When `expectedHash` / `expectedModifiedMs` are supplied, the native command
+ * re-reads the file first and refuses to overwrite if another program changed
+ * it — returning a `WriteConflictDetails` payload so the UI can offer
+ * overwrite / reload / merge. Write itself is atomic (temp file + rename).
  */
 export async function writeMarkdownFileNative(
   filePath: string,
-  content: string
-): Promise<{ path: string; name: string; content: string } | null> {
+  content: string,
+  options?: { expectedHash?: string; expectedModifiedMs?: number; forceWrite?: boolean }
+): Promise<WriteMarkdownResult | null> {
   if (!isTauriApp() || !filePath) return null;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    return await invoke<RustWorkspaceFilePayload>('write_markdown_file', {
+    return await invoke<WriteMarkdownResult>('write_markdown_file', {
       filePath,
       content,
+      expectedHash: options?.expectedHash ?? null,
+      expectedModifiedMs: options?.expectedModifiedMs ?? null,
+      forceWrite: options?.forceWrite ?? null,
     });
   } catch (err) {
     console.error(`[tauriBridge] Failed to write markdown file "${filePath}":`, err);

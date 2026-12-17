@@ -68,6 +68,17 @@ export interface ActiveDocument {
   filePath?: string;
   content: string;
   contentHash: string;
+  /**
+   * Native (Rust) FNV-1a content fingerprint of the on-disk file as of the last
+   * open/save. Passed back as `expectedHash` when writing so an external edit is
+   * detected instead of silently overwritten (Task 20).
+   */
+  fileContentHash?: string;
+  /**
+   * On-disk file mtime (ms since epoch) as of the last open/save. Passed back as
+   * `expectedModifiedMs` when writing for external-change detection.
+   */
+  fileModifiedMs?: number;
   scrollProgress: number; // initial / restored 0 - 100
   scrollTop: number;      // initial / restored precise pixel position
 }

@@ -813,6 +813,296 @@ ${'后续内容 '.repeat(100)}
       assert.ok(!releaseYml.includes('echo "APPLE_PASSWORD=$APPLE_PASSWORD" >> "$GITHUB_ENV"'), 'password should not persist in later step environments');
     });
 
+    // Test 22: External-modification protection (Task 20)
+    await test('External edits: store refuses overwrite, exposes conflict, and resolves via overwrite / reload / merge', async () => {
+      // Drive the real Zustand store through the real tauriBridge using a
+      // fake Tauri `invoke` backend that simulates an external edit.
+      const prevWindow = globalThis.window;
+      const prevIsTauri = globalThis.isTauri;
+      const prevLocalStorage = globalThis.localStorage;
+      const lsMap = new Map();
+      globalThis.localStorage = {
+        getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+        setItem: (k, v) => lsMap.set(k, String(v)),
+        removeItem: (k) => lsMap.delete(k),
+        clear: () => lsMap.clear(),
+        key: (i) => Array.from(lsMap.keys())[i] ?? null,
+        get length() {
+          return lsMap.size;
+        },
+      };
+      globalThis.isTauri = true;
+
+      // In-memory fake of the Rust file backend with conflict detection.
+      const backend = {
+        filePath: '/tmp/fox-conflict-test.md',
+        diskContent: '# Title\nbase line\n',
+        diskMtime: 1000,
+        writes: [],
+      };
+      const { fnv1a64Hex } = await server.ssrLoadModule('./src/utils/tauriBridge.ts');
+      // Known-answer check: these values were produced by the Rust
+      // `content_fingerprint` implementation, so the JS helper must match.
+      assert.equal(fnv1a64Hex('# Fox edit'), 'baedb37dc4686559', 'JS fingerprint must match Rust FNV-1a');
+      assert.equal(fnv1a64Hex('hello 世界'), 'f9859c1c5a555063', 'fingerprint must hash UTF-8 bytes');
+      const fingerprint = (text) => fnv1a64Hex(text);
+
+      globalThis.window = {
+        __TAURI_INTERNALS__: {
+          invoke: async (cmd, args) => {
+            if (cmd === 'is_keychain_available') return false;
+            if (cmd === 'write_markdown_file') {
+              backend.writes.push(args);
+              const force = args.forceWrite === true;
+              const hashChanged = Boolean(args.expectedHash) && args.expectedHash !== fingerprint(backend.diskContent);
+              const mtimeChanged = Boolean(args.expectedModifiedMs) && args.expectedModifiedMs > 0 && args.expectedModifiedMs !== backend.diskMtime;
+              if (!force && (hashChanged || mtimeChanged)) {
+                return {
+                  ok: false,
+                  payload: null,
+                  conflict: {
+                    kind: 'externalModification',
+                    message: '文件已被外部程序修改，已停止写入以避免覆盖你的内容。',
+                    actualHash: fingerprint(backend.diskContent),
+                    expectedHash: args.expectedHash || '',
+                    actualModifiedMs: backend.diskMtime,
+                    expectedModifiedMs: args.expectedModifiedMs || 0,
+                    currentContent: backend.diskContent,
+                  },
+                };
+              }
+              backend.diskContent = args.content;
+              backend.diskMtime += 1;
+              return {
+                ok: true,
+                payload: {
+                  path: backend.filePath,
+                  name: 'fox-conflict-test.md',
+                  content: args.content,
+                  contentHash: fingerprint(args.content),
+                  modifiedMs: backend.diskMtime,
+                },
+                conflict: null,
+              };
+            }
+            return null;
+          },
+        },
+      };
+
+      try {
+        const { useAppStore } = await server.ssrLoadModule('./src/store/useAppStore.ts');
+        const state = () => useAppStore.getState();
+
+        // --- Open the file: native fingerprint + mtime are recorded ---
+        const opened = state();
+        opened.setActiveDocument(
+          {
+            id: 'doc_fox_conflict',
+            name: 'fox-conflict-test.md',
+            filePath: backend.filePath,
+            content: backend.diskContent,
+            contentHash: computeContentHash(backend.diskContent),
+            fileContentHash: fingerprint(backend.diskContent),
+            fileModifiedMs: backend.diskMtime,
+            scrollProgress: 0,
+            scrollTop: 0,
+          },
+          true
+        );
+        assert.equal(state().activeDocument?.fileContentHash, fingerprint(backend.diskContent));
+        assert.equal(state().activeDocument?.fileModifiedMs, 1000);
+
+        // --- External program changes the file on disk ---
+        backend.diskContent = '# Title\nbase line\nexternal addition\n';
+        backend.diskMtime = 2000;
+
+        // --- Fox attempts to save its local edit -> must be refused ---
+        const saveRes = await state().saveDocumentContent('# Title\nbase line\nlocal edit\n');
+        assert.equal(saveRes.ok, false, 'save must be refused on external modification');
+        assert.equal(saveRes.writtenToDisk, false, 'nothing may be written to disk');
+        assert.equal(backend.diskContent, '# Title\nbase line\nexternal addition\n', 'external content must be preserved');
+        const conflict = state().pendingWriteConflict;
+        assert.ok(conflict, 'pendingWriteConflict must be exposed for the UI banner');
+        assert.equal(conflict.kind, 'externalModification');
+        assert.equal(conflict.currentContent, '# Title\nbase line\nexternal addition\n');
+        assert.equal(conflict.attemptedContent, '# Title\nbase line\nlocal edit\n');
+        assert.equal(conflict.docId, 'doc_fox_conflict');
+        // The expectation passed to native came from the opened file state
+        const firstWrite = backend.writes[backend.writes.length - 1];
+        assert.equal(firstWrite.expectedHash, fingerprint('# Title\nbase line\n'));
+        assert.equal(firstWrite.expectedModifiedMs, 1000);
+        assert.equal(firstWrite.filePath, backend.filePath);
+
+        // --- Choice A: Reload discards local edits and adopts the external file ---
+        await state().resolveWriteConflictReload();
+        assert.equal(state().pendingWriteConflict, null, 'conflict cleared after reload');
+        assert.equal(state().activeDocument?.content, '# Title\nbase line\nexternal addition\n');
+        assert.equal(state().editDraftContent, '# Title\nbase line\nexternal addition\n');
+        assert.equal(state().activeDocument?.fileContentHash, fingerprint(backend.diskContent));
+        assert.equal(state().activeDocument?.fileModifiedMs, 2000);
+        // After reload a fresh save matches the disk state and succeeds
+        const postReload = await state().saveDocumentContent('# Title\nbase line\nexternal addition\nfox tweak\n');
+        assert.equal(postReload.ok, true, 'save after reload must succeed');
+        assert.equal(backend.diskContent, '# Title\nbase line\nexternal addition\nfox tweak\n');
+
+        // --- External edit again; choice B: Overwrite force-writes local content ---
+        backend.diskContent = '# Title\nexternal v3\n';
+        backend.diskMtime = 3000;
+        const conflict2 = await state().saveDocumentContent('# Title\nlocal v3\n');
+        assert.equal(conflict2.ok, false, 'second external modification must be detected');
+        assert.ok(state().pendingWriteConflict);
+        await state().resolveWriteConflictOverwrite();
+        assert.equal(state().pendingWriteConflict, null);
+        assert.equal(backend.diskContent, '# Title\nlocal v3\n', 'overwrite must persist local content');
+        const forceWrite = backend.writes[backend.writes.length - 1];
+        assert.equal(forceWrite.forceWrite, true, 'overwrite must pass forceWrite=true');
+        assert.equal(state().activeDocument?.content, '# Title\nlocal v3\n');
+        assert.equal(state().activeDocument?.fileContentHash, fingerprint('# Title\nlocal v3\n'));
+        assert.equal(state().activeDocument?.fileModifiedMs, backend.diskMtime);
+
+        // --- External edit again; choice C: Merge keeps both sides in the draft ---
+        backend.diskContent = '# Title\nexternal v4\nshared line\n';
+        backend.diskMtime = 4000;
+        const conflict3 = await state().saveDocumentContent('# Title\nlocal v4\nshared line\n');
+        assert.equal(conflict3.ok, false);
+        state().resolveWriteConflictMerge();
+        assert.equal(state().pendingWriteConflict, null);
+        assert.equal(state().isEditMode, true, 'merge opens the editor for review');
+        assert.ok(state().editDraftContent.includes('external v4'), 'merge keeps external lines');
+        assert.ok(state().editDraftContent.includes('local v4'), 'merge keeps local lines');
+        // Tracked disk state now points at what is actually on disk, so saving the merged draft passes
+        assert.equal(state().activeDocument?.fileContentHash, fingerprint(backend.diskContent));
+        assert.equal(state().activeDocument?.fileModifiedMs, 4000);
+        const mergedSave = await state().saveDocumentContent(state().editDraftContent);
+        assert.equal(mergedSave.ok, true, 'saving the merged draft must not conflict again');
+        assert.ok(backend.diskContent.includes('external v4'));
+        assert.ok(backend.diskContent.includes('local v4'));
+
+        // --- Patch undo: a patch applied after external edit, then overwritten, can be undone ---
+        backend.diskContent = '# Title\nlocal v4\nshared line\n';
+        backend.diskMtime = 5000;
+        // Sync store to current disk state (as after a successful save)
+        state().setActiveDocument(
+          {
+            ...state().activeDocument,
+            content: backend.diskContent,
+            fileContentHash: fingerprint(backend.diskContent),
+            fileModifiedMs: 5000,
+          },
+          false
+        );
+        const prePatch = backend.diskContent;
+        backend.diskContent = '# Title\nexternal v5\n';
+        backend.diskMtime = 6000;
+        const patchConflict = await state().saveDocumentContent('# Title\nlocal v4\nshared line\nPATCHED\n', { fromPatch: true });
+        assert.equal(patchConflict.ok, false, 'patch write must detect external edit');
+        assert.equal(state().pendingWriteConflict?.fromPatch, true, 'conflict remembers it came from a patch');
+        await state().resolveWriteConflictOverwrite();
+        assert.ok(backend.diskContent.includes('PATCHED'), 'forced patch write landed on disk');
+        assert.ok(state().lastPrePatchSnapshot, 'patch undo snapshot must exist after overwrite');
+        assert.equal(state().lastPrePatchSnapshot?.content, prePatch);
+        await state().undoLastPatch();
+        assert.equal(backend.diskContent, prePatch, 'undo restores the pre-patch content on disk');
+        assert.equal(state().lastPrePatchSnapshot, null);
+
+        // --- Save failure: native returns null (e.g. permission error) ---
+        globalThis.window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+          if (cmd === 'write_markdown_file') throw new Error('permission denied');
+          return null;
+        };
+        const beforeFail = state().activeDocument?.content;
+        const errSpy = console.error;
+        console.error = () => {}; // the bridge logs the expected failure; keep test output clean
+        let failRes;
+        try {
+          failRes = await state().saveDocumentContent('# never persists\n');
+        } finally {
+          console.error = errSpy;
+        }
+        assert.equal(failRes.ok, false, 'save failure must report ok=false');
+        assert.equal(failRes.writtenToDisk, false);
+        assert.match(failRes.message, /写回本地源文件失败/);
+        assert.equal(state().activeDocument?.content, beforeFail, 'in-memory content must not change on failure');
+        assert.equal(state().isSavingEdit, false, 'saving flag must reset after failure');
+        assert.equal(state().pendingWriteConflict, null, 'a hard failure is not an external-edit conflict');
+      } finally {
+        globalThis.window = prevWindow;
+        globalThis.isTauri = prevIsTauri;
+        globalThis.localStorage = prevLocalStorage;
+      }
+    });
+
+    // Test 23: Atomic write + conflict contract in native code (Task 20)
+    await test('External edits: Rust write_markdown_file is conflict-aware and atomic (source contract)', () => {
+      const root = process.cwd();
+      const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'lib.rs'), 'utf-8');
+      const bridge = fs.readFileSync(path.join(root, 'src', 'utils', 'tauriBridge.ts'), 'utf-8');
+
+      // Rust: atomic temp-file + rename with cleanup on failure
+      assert.ok(rust.includes('fn atomic_write_file('), 'atomic_write_file helper must exist');
+      assert.ok(rust.includes('.fox-tmp-'), 'temp file must be in the same directory with a unique suffix');
+      assert.ok(rust.includes('fs::rename(&tmp_path, dest)'), 'atomic replace must use fs::rename');
+      assert.ok(rust.includes('let _ = fs::remove_file(&tmp_path)'), 'failed writes must clean up the temp file');
+      assert.ok(rust.includes('file.sync_all()'), 'temp file must be fsynced before rename');
+
+      // Rust: conflict payload + expectations
+      assert.ok(rust.includes('expected_hash: Option<String>'), 'write_markdown_file must accept expected_hash');
+      assert.ok(rust.includes('force_write: Option<bool>'), 'write_markdown_file must accept force_write');
+      assert.ok(rust.includes('pub struct WriteConflictError'), 'WriteConflictError must be defined');
+      assert.ok(rust.includes('pub struct WriteMarkdownResult'), 'WriteMarkdownResult must be defined');
+      assert.ok(rust.includes('"externalModification"'), 'conflict kind must be externalModification');
+      assert.ok(rust.includes('content_fingerprint('), 'content fingerprint helper must exist');
+      assert.ok(rust.includes('modified_ms('), 'mtime helper must exist');
+      // read command must return fingerprint + mtime
+      assert.ok(rust.includes('content_hash: content_fingerprint(&content)'), 'read must return content_hash');
+      assert.ok(rust.includes('modified_ms: modified_ms(&fresh_meta)'), 'read must return modified_ms');
+      assert.ok(/write_markdown_file\s*,?\s*\]/.test(rust), 'write command must be registered in invoke_handler');
+
+      // Rust tests cover external modification, save failure and interrupted write
+      assert.ok(rust.includes('fn test_write_detects_external_modification()'));
+      assert.ok(rust.includes('fn test_save_failure_keeps_original_and_leaves_no_temp()'));
+      assert.ok(rust.includes('fn test_interrupted_write_never_leaves_half_written_file()'));
+
+      // Bridge: passes expectations through and exposes conflict types
+      assert.ok(bridge.includes('expectedHash: options?.expectedHash ?? null'), 'bridge passes expectedHash');
+      assert.ok(bridge.includes('expectedModifiedMs: options?.expectedModifiedMs ?? null'), 'bridge passes expectedModifiedMs');
+      assert.ok(bridge.includes('forceWrite: options?.forceWrite ?? null'), 'bridge passes forceWrite');
+      assert.ok(bridge.includes('export interface WriteConflictDetails'), 'bridge exposes conflict details type');
+      assert.ok(bridge.includes('export interface WriteMarkdownResult'), 'bridge exposes write result type');
+      // JS fingerprint must match the Rust FNV-1a 64-bit implementation
+      assert.ok(bridge.includes('export function fnv1a64Hex('), 'bridge exports fnv1a64Hex');
+      assert.ok(bridge.includes('contentHash: fnv1a64Hex(content)'), 'non-workspace reads compute the native fingerprint');
+
+      // Capability must allow `stat` so dialog/drag-drop opens can record mtime
+      const capability = JSON.parse(
+        fs.readFileSync(path.join(root, 'src-tauri', 'capabilities', 'default.json'), 'utf-8')
+      );
+      assert.ok(
+        capability.permissions.includes('fs:allow-stat'),
+        'capability must grant fs:allow-stat for file mtime capture'
+      );
+
+      // Store: conflict handling + three-way resolution + patch undo after overwrite
+      const store = fs.readFileSync(path.join(root, 'src', 'store', 'useAppStore.ts'), 'utf-8');
+      assert.ok(store.includes('expectedHash: doc.fileContentHash'), 'save passes stored file hash');
+      assert.ok(store.includes('expectedModifiedMs: doc.fileModifiedMs'), 'save passes stored mtime');
+      assert.ok(store.includes('pendingWriteConflict: {'), 'store tracks pending conflict');
+      assert.ok(store.includes('resolveWriteConflictOverwrite: async'), 'overwrite resolver exists');
+      assert.ok(store.includes('resolveWriteConflictReload: async'), 'reload resolver exists');
+      assert.ok(store.includes('resolveWriteConflictMerge: () =>'), 'merge resolver exists');
+      assert.ok(store.includes("forceWrite: true"), 'overwrite resolver force-writes');
+      assert.ok(store.includes('fromPatch: options?.fromPatch'), 'conflict remembers patch origin');
+      assert.ok(store.includes('lastPrePatchSnapshot: conflict.fromPatch'), 'overwrite restores patch undo snapshot');
+
+      // UI: banner exposes all three choices
+      const reader = fs.readFileSync(path.join(root, 'src', 'components', 'MarkdownReader.tsx'), 'utf-8');
+      assert.ok(reader.includes('pendingWriteConflict'), 'reader renders conflict banner');
+      assert.ok(reader.includes('覆盖'), 'banner offers overwrite');
+      assert.ok(reader.includes('重新载入'), 'banner offers reload');
+      assert.ok(reader.includes('合并'), 'banner offers merge');
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);
