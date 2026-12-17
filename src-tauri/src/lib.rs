@@ -1,8 +1,8 @@
+use keyring::Entry;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Emitter;
-use keyring::Entry;
 
 const MAX_WORKSPACE_DEPTH: usize = 20;
 const MAX_WORKSPACE_FILES: usize = 5000;
@@ -62,7 +62,14 @@ pub struct WriteConflictError {
 }
 
 impl WriteConflictError {
-  fn new(message: String, actual_hash: String, expected_hash: String, actual_modified_ms: u64, expected_modified_ms: u64, current_content: String) -> Self {
+  fn new(
+    message: String,
+    actual_hash: String,
+    expected_hash: String,
+    actual_modified_ms: u64,
+    expected_modified_ms: u64,
+    current_content: String,
+  ) -> Self {
     Self {
       kind: "externalModification".to_string(),
       message,
@@ -99,8 +106,7 @@ fn is_markdown_extension(path: &Path, allow_txt: bool) -> bool {
   match path.extension().and_then(|e| e.to_str()) {
     Some(ext) => {
       let lower = ext.to_ascii_lowercase();
-      matches!(lower.as_str(), "md" | "markdown" | "mdown" | "mkdn")
-        || (allow_txt && lower == "txt")
+      matches!(lower.as_str(), "md" | "markdown" | "mdown" | "mkdn") || (allow_txt && lower == "txt")
     }
     None => false,
   }
@@ -130,9 +136,7 @@ fn modified_ms(metadata: &fs::Metadata) -> u64 {
 /// fsync it, then rename over the target. On any failure the temp file is
 /// removed so a crash or partial write never leaves a half-written document.
 fn atomic_write_file(dest: &Path, content: &[u8]) -> Result<(), String> {
-  let parent = dest
-    .parent()
-    .ok_or_else(|| "目标文件没有父目录".to_string())?;
+  let parent = dest.parent().ok_or_else(|| "目标文件没有父目录".to_string())?;
   let file_name = dest
     .file_name()
     .and_then(|n| n.to_str())
@@ -258,8 +262,7 @@ fn scan_dir_recursive(
 
 #[tauri::command]
 fn scan_workspace_markdown(root_path: String) -> Result<WorkspaceScanResult, String> {
-  let canonical_root = fs::canonicalize(&root_path)
-    .map_err(|e| format!("无法访问目录 \"{}\": {}", root_path, e))?;
+  let canonical_root = fs::canonicalize(&root_path).map_err(|e| format!("无法访问目录 \"{}\": {}", root_path, e))?;
 
   if !canonical_root.is_dir() {
     return Err(format!("路径 \"{}\" 不是有效的文件夹", root_path));
@@ -286,14 +289,9 @@ fn scan_workspace_markdown(root_path: String) -> Result<WorkspaceScanResult, Str
 }
 
 #[tauri::command]
-fn read_workspace_markdown_file(
-  root_path: String,
-  file_path: String,
-) -> Result<WorkspaceFilePayload, String> {
-  let canonical_root = fs::canonicalize(&root_path)
-    .map_err(|e| format!("无法解析工作区根目录: {}", e))?;
-  let canonical_file = fs::canonicalize(&file_path)
-    .map_err(|e| format!("无法访问文件 \"{}\": {}", file_path, e))?;
+fn read_workspace_markdown_file(root_path: String, file_path: String) -> Result<WorkspaceFilePayload, String> {
+  let canonical_root = fs::canonicalize(&root_path).map_err(|e| format!("无法解析工作区根目录: {}", e))?;
+  let canonical_file = fs::canonicalize(&file_path).map_err(|e| format!("无法访问文件 \"{}\": {}", file_path, e))?;
 
   if !canonical_file.starts_with(&canonical_root) {
     return Err("拒绝访问：目标文件超出当前工作区目录范围".to_string());
@@ -307,14 +305,12 @@ fn read_workspace_markdown_file(
     return Err("仅支持读取 Markdown 文本文件".to_string());
   }
 
-  let metadata = fs::metadata(&canonical_file)
-    .map_err(|e| format!("无法获取文件信息: {}", e))?;
+  let metadata = fs::metadata(&canonical_file).map_err(|e| format!("无法获取文件信息: {}", e))?;
   if metadata.len() > MAX_MARKDOWN_FILE_BYTES {
     return Err("文件超过 10 MB 大小限制，无法载入".to_string());
   }
 
-  let content = fs::read_to_string(&canonical_file)
-    .map_err(|e| format!("读取文件内容失败: {}", e))?;
+  let content = fs::read_to_string(&canonical_file).map_err(|e| format!("读取文件内容失败: {}", e))?;
 
   let name = canonical_file
     .file_name()
@@ -350,8 +346,7 @@ fn write_markdown_file(
   expected_modified_ms: Option<u64>,
   force_write: Option<bool>,
 ) -> Result<WriteMarkdownResult, String> {
-  let canonical_file = fs::canonicalize(&file_path)
-    .map_err(|e| format!("无法定位源文件 \"{}\": {}", file_path, e))?;
+  let canonical_file = fs::canonicalize(&file_path).map_err(|e| format!("无法定位源文件 \"{}\": {}", file_path, e))?;
 
   if !canonical_file.is_file() {
     return Err("目标路径不是有效文件".to_string());
@@ -370,11 +365,9 @@ fn write_markdown_file(
   // caller did not ask to force-write, return a conflict instead of
   // clobbering the user's external edits.
   if force_write != Some(true) && (expected_hash.is_some() || expected_modified_ms.is_some()) {
-    let current = fs::read_to_string(&canonical_file)
-      .map_err(|e| format!("读取源文件失败: {}", e))?;
+    let current = fs::read_to_string(&canonical_file).map_err(|e| format!("读取源文件失败: {}", e))?;
     let current_hash = content_fingerprint(&current);
-    let actual_meta = fs::metadata(&canonical_file)
-      .map_err(|e| format!("读取文件信息失败: {}", e))?;
+    let actual_meta = fs::metadata(&canonical_file).map_err(|e| format!("读取文件信息失败: {}", e))?;
     let actual_modified = modified_ms(&actual_meta);
 
     let hash_changed = expected_hash
@@ -401,8 +394,7 @@ fn write_markdown_file(
     }
   }
 
-  atomic_write_file(&canonical_file, content.as_bytes())
-    .map_err(|e| format!("写入源文件失败: {}", e))?;
+  atomic_write_file(&canonical_file, content.as_bytes()).map_err(|e| format!("写入源文件失败: {}", e))?;
 
   let name = canonical_file
     .file_name()
@@ -410,8 +402,7 @@ fn write_markdown_file(
     .unwrap_or("Untitled.md")
     .to_string();
 
-  let meta = fs::metadata(&canonical_file)
-    .map_err(|e| format!("读取文件信息失败: {}", e))?;
+  let meta = fs::metadata(&canonical_file).map_err(|e| format!("读取文件信息失败: {}", e))?;
 
   Ok(WriteMarkdownResult {
     ok: true,
@@ -509,7 +500,13 @@ mod tests {
   #[test]
   fn test_keychain_lifecycle() {
     let service = "ai.yourway.fox.test".to_string();
-    let key = format!("unit_test_key_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
+    let key = format!(
+      "unit_test_key_{}",
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+    );
     let val = "sk-test-secret-value-xyz".to_string();
 
     // Clean up first
@@ -575,20 +572,13 @@ mod tests {
     assert_eq!(doc_children[0].relative_path, "docs/guide.md");
 
     // Valid read inside workspace
-    let read_ok = read_workspace_markdown_file(
-      scan.root_path.clone(),
-      doc_children[0].path.clone(),
-    )
-    .unwrap();
+    let read_ok = read_workspace_markdown_file(scan.root_path.clone(), doc_children[0].path.clone()).unwrap();
     assert_eq!(read_ok.name, "guide.md");
     assert_eq!(read_ok.content, "# Guide");
 
     // Path traversal outside workspace must fail
     let traversal = ws_root.join("..").join("outside").join("secret.md");
-    let read_err = read_workspace_markdown_file(
-      scan.root_path.clone(),
-      traversal.to_string_lossy().to_string(),
-    );
+    let read_err = read_workspace_markdown_file(scan.root_path.clone(), traversal.to_string_lossy().to_string());
     assert!(read_err.is_err(), "Traversal outside workspace root must be rejected");
 
     // Non-markdown file must fail
@@ -636,11 +626,8 @@ mod tests {
     let path = base.join("note.md");
     fs::write(&path, "# Original\nbody").unwrap();
 
-    let read = read_workspace_markdown_file(
-      base.to_string_lossy().to_string(),
-      path.to_string_lossy().to_string(),
-    )
-    .unwrap();
+    let read =
+      read_workspace_markdown_file(base.to_string_lossy().to_string(), path.to_string_lossy().to_string()).unwrap();
     assert!(!read.content_hash.is_empty(), "read must return a content fingerprint");
 
     // Another program edits the file after Fox opened it
@@ -750,7 +737,11 @@ mod tests {
       .collect();
     assert!(leftovers.is_empty(), "temp file must be removed after a failed write");
     // The directory that blocked the rename is still empty (nothing written inside it)
-    assert_eq!(fs::read_dir(&blocker).unwrap().count(), 0, "blocker must remain untouched");
+    assert_eq!(
+      fs::read_dir(&blocker).unwrap().count(),
+      0,
+      "blocker must remain untouched"
+    );
     assert_eq!(fs::read_to_string(&dest).unwrap(), "# Original\nkeep me");
 
     // Writing to a path whose parent does not exist also fails without panic.
@@ -800,4 +791,3 @@ mod tests {
     let _ = fs::remove_dir_all(&base);
   }
 }
-

@@ -10,9 +10,9 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
-| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 5 / 8 | **63%** | 🚧 **进行中（P0 安全整改 + Task 18/19/20 已完成，待 Task 21 起）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 6 / 8 | **75%** | 🚧 **进行中（P0 安全整改 + Task 18/19/20/21 已完成，待 Task 22 起）** |
 
-> **基线实测（2026-12-17，Task 20 后）**：`npm test` 24/24 通过（新增外部编辑冲突/覆盖/重载/合并 + 原子写契约用例）· `cargo test` 6/6 通过（新增外部修改、保存失败、写入中断用例）· Mermaid 浏览器安全回归页 4/4 通过 · `npm run build` 成功（`elk` 1.5 MB / `index` 925 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞**。
+> **基线实测（2026-12-17，Task 21 后）**：`npm test` 25/25 通过（新增 CI 门禁契约用例）· `npm run e2e` 5/5 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（`elk` 1.5 MB / `index` 925 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
 
 ---
 
@@ -26,7 +26,7 @@
 | 3 | ✅ Task 18 · 修复依赖审计 high 漏洞 | P1 · 依赖 | 已完成 | 顺序 1（恢复 dompurify 依赖后） |
 | 4 | ✅ Task 19 · 完整清理 IndexedDB 文档数据 | P1 · 隐私 | 已完成 | — |
 | 5 | ✅ Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 已完成 | — |
-| 6 | Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 0.5–1 天 | 顺序 1–5 |
+| 6 | ✅ Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 已完成 | 顺序 1–5 |
 | 7 | Task 14 · 规划书 9.4 用户验证访谈 | 验收 | 3–5 天（外部） | 最新代码部署至线上 |
 | 8 | Task 15 · P2 布局打磨与正式签名发布 v0.2.1 | P2 | 1 天 | 顺序 7 |
 | 9 | Task 22 · 控制生产包体积 | P2 · 性能 | 0.5–1 天 | — |
@@ -236,17 +236,25 @@
 - **预估**：1–2 天　**依赖**：无
 - **涉及文件**：`src-tauri/src/lib.rs` · `src-tauri/capabilities/default.json` · `src/utils/tauriBridge.ts` · `src/types/index.ts` · `src/store/useAppStore.ts` · `src/components/MarkdownReader.tsx` · `src/components/DiffPatchModal.tsx` · `src/App.tsx` · `scripts/run-tests.mjs`
 
-### 6. 补齐 CI 质量与安全门禁（P1 · 工程质量 · 原 Task 21）
+### ✅ 6. 补齐 CI 质量与安全门禁（P1 · 工程质量 · 原 Task 21 · 已完成 2026-12-17）
 - **目标**：在合并和发布前自动验证 Rust 后端、依赖安全和桌面构建，而不是只验证前端。
-- **待办清单**：
-  - [ ] `.github/workflows/build.yml` 增加 `cargo test --manifest-path src-tauri/Cargo.toml`。
-  - [ ] 配置 Rust 组件并运行 `cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`（先修复存量告警）。
-  - [ ] 增加 `npm audit --omit=dev --audit-level=high`（顺序 3 完成后设为阻断门禁）。
-  - [ ] 增加至少一个平台的 Tauri 打包验证并检查产物存在。
-  - [ ] 将 Mermaid 安全、外链图片拦截、API Key 脱敏、工作区边界、编辑保存纳入浏览器 E2E（可引入 Playwright）。
-- **验收标准**：PR 触发后上述检查全部运行，失败即阻断合并。
+- **已完成清单**：
+  - [x] `.github/workflows/build.yml` 重写为 4 个并行 job（`frontend` / `rust` / `e2e` / `tauri-package-check`），`push: main` 与 `pull_request: main` 均由全套门禁触发；新增 `concurrency` 同分支取消旧运行、`permissions: contents: read` 最小权限；刻意不使用 `continue-on-error` 或 `if: always()`，任一步失败即阻断合并。
+  - [x] `frontend` job：`npm ci` → `npm audit --omit=dev --audit-level=high`（阻断门禁）→ `npm test` → `npm run build`。
+  - [x] `rust` job：安装 Tauri Linux 系统依赖（`libwebkit2gtk-4.1-dev`、`libsoup-3.0-dev`、`libappindicator3-dev`、`librsvg2-dev`、`patchelf`、`libgtk-3-dev`），执行 `cargo fmt --check` → `cargo clippy --all-targets -- -D warnings` → `cargo test`。
+  - [x] 新增 `src-tauri/rust-toolchain.toml`（`channel = "stable"`、`components = ["rustfmt", "clippy"]`）固定工具链并补齐组件；新增 `src-tauri/rustfmt.toml`（`tab_spaces = 2`、`max_width = 120`），对 `src-tauri/src/lib.rs` 仅做格式化（无逻辑变更）。本地存量 clippy 告警为 **0**，无需修改代码。
+  - [x] `tauri-package-check` job（macos-latest）：`npm run tauri build` 后断言 `bundle/macos/Fox.app` 目录存在、可执行文件可执行、`bundle/dmg/*.dmg` 至少 1 个，并 `upload-artifact`（`if-no-files-found: error`）上传 `.app` 与 `.dmg`。顺带修复打包瑕疵：`src-tauri/tauri.conf.json` 新增 `"mainBinaryName": "Fox"`，`Fox.app/Contents/MacOS/Fox` 与 `CFBundleExecutable = Fox` 不再是 Cargo 默认的 `app`。
+  - [x] 浏览器 E2E：新增 `scripts/e2e-browser.mjs`（devDependency `playwright@^1.66.0`，`npm run e2e`），程序化启动 Vite dev server（隔离 `cacheDir: node_modules/.vite-e2e` 避免与单测竞争）并对真实 Chromium 跑 5 个场景，每场景独立 BrowserContext：
+    1. **Mermaid 安全**：含 `onerror` 图片标签与 `javascript:` click 链接的 diagram，断言渲染后 SVG 无 `script/foreignObject/iframe/object/embed/image`、无 `on*` 属性、无危险 URL、无 `tracker.example` 残留、`alert()` 未触发、无外部网络请求；
+    2. **外链图片拦截**：默认显示「外链图片已拦截 / 防信标追踪」卡片，不挂载 `<img>` 且 `tracker.example` **零请求**；点击「加载此图」后网关解除并发出 1 次请求（被测试路由拦截，显示「外链图片加载失败」降级卡片）；
+    3. **API Key 脱敏**：保存 `sk-e2e-secret-ABCD1234WXYZ` 后重新打开设置显示 `sk-••••••••WXYZ` + 「脱敏占位」，可见 DOM / input value / 页面重载后均不含明文，点「更换密钥」后输入框为空不预填；
+    4. **工作区边界**：经 `webkitdirectory` 导入虚拟文件夹（`README.md`、`guide/intro.markdown`、`notes.txt`、`node_modules/.../README.md`、`.git/README.md`、`dist/README.md`、`logo.png`），断言侧边栏计数为 `2` 且被忽略目录内容不泄露；
+    5. **编辑保存**：浏览器沙盒模式下进入编辑 → 修改草稿 → 「保存更改」→ 出现「已更新当前文档视图」提示 → 退出编辑后渲染新内容 → 再次进入编辑草稿为已保存内容，且全程未调用任何原生 `invoke`。
+    - 失败即抛错并汇总所有 `pageerror` / 非预期 `console.error`；变异测试已验证：把 `MermaidBlock` 的 `sanitizeMermaidSvg(svg)` 去掉后 E2E 在第 1 场景即失败（`active/external-content element inside rendered SVG`），恢复后 5/5 通过。
+  - [x] 单测新增 **Test 24**（`scripts/run-tests.mjs`）作为 CI 门禁契约：断言 `build.yml` 含 `npm audit --omit=dev --audit-level=high`、`npm test`、`npm run build`、`cargo fmt --check`、`cargo clippy ... --all-targets -- -D warnings`、`cargo test`、`npx playwright install`、`npm run e2e`、`npm run tauri build`、`.app`/`.dmg` 存在性断言与 artifact 上传，`rust-toolchain.toml` 固定 stable + rustfmt + clippy，且无 `continue-on-error` / `if: always()`。
+- **验收结果**：本地 `npm test` **25/25**、`npm run e2e` **5/5**、`npm run lint:rust`（fmt + clippy）0 告警、`npm run test:rust` **6/6**、`npm audit --omit=dev` **0 漏洞**、`npm run build` 成功、`npm run tauri build` 产出 `Fox.app` 与 `Fox_*.dmg` 并通过产物存在性检查。推送到 `main` / 开 PR 后 4 个 job 在 GitHub Actions 并行运行，失败即阻断合并。
 - **预估**：0.5–1 天　**依赖**：顺序 1–5
-- **涉及文件**：`.github/workflows/build.yml` · `.github/workflows/release.yml`
+- **涉及文件**：`.github/workflows/build.yml` · `package.json` · `package-lock.json` · `scripts/e2e-browser.mjs`（新增）· `scripts/run-tests.mjs` · `src-tauri/rust-toolchain.toml`（新增）· `src-tauri/rustfmt.toml`（新增）· `src-tauri/src/lib.rs`（仅格式化）· `src-tauri/tauri.conf.json`（`mainBinaryName`）
 
 ### 7. 规划书 9.4 节「用户验证」实地访谈与反馈汇总（验收 · 原 Task 14）
 - **目标**：邀请 5～10 名目标用户完成真实阅读任务，通过访谈与零遥测自愿问卷验证核心伴读价值与 Fox 动效接受度。
@@ -301,4 +309,4 @@
 - [x] **交互与安全**：单条 `[换模型重答]`、首次外部域名确认弹窗、导出 Markdown 笔记
 - [x] **Fox 矢量吉祥物**：原生 SVG 渲染、尾巴旋转映射阅读进度、耳朵状态映射、减弱动画模式
 - [x] **桌面化底座**：Tauri 2 配置、CORS-free 原生网络、本地相对图片解析、文件关联与 Finder 参数
-- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（18/18）、`cargo test`（2/2）、线上回归报告与 9.4 节用户验证工具包
+- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（25/25）、`npm run e2e` 浏览器 E2E（5/5）、`cargo test`（6/6）、CI 四门禁（frontend / rust / e2e / tauri-package-check）、线上回归报告与 9.4 节用户验证工具包

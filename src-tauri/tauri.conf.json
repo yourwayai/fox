@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Fox",
+  "mainBinaryName": "Fox",
   "version": "0.2.0",
   "identifier": "com.fox.reader",
   "build": {

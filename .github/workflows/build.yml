@@ -6,9 +6,20 @@ on:
   pull_request:
     branches: [ main ]
 
+# A newer push to the same branch/PR supersedes in-flight runs.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  test-and-build:
-    name: Test & Build
+  # ---------------------------------------------------------------------------
+  # Frontend: unit tests, typecheck + production build, dependency audit
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: Frontend · Test, Build & Audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +33,124 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Blocking gate: fails on any high/critical vulnerability in production deps.
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Run Automated Test Suite
         run: npm test
 
       - name: Typecheck and Build
         run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # Rust backend: fmt, clippy (-D warnings), unit tests
+  # ---------------------------------------------------------------------------
+  rust:
+    name: Rust · Fmt, Clippy & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # src-tauri/rust-toolchain.toml pins `stable` + components [rustfmt, clippy]
+      # so any cargo/rustc invocation below auto-installs the missing toolchain.
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Tauri system dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libsoup-3.0-dev \
+            libgtk-3-dev
+
+      - name: Cargo fmt check
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Cargo clippy (warnings are errors)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  # ---------------------------------------------------------------------------
+  # Browser E2E: Mermaid security, remote image gate, API key masking,
+  # workspace boundary, edit-mode save (real Chromium against Vite dev server)
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: Browser E2E (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser E2E suite
+        run: npm run e2e
+
+  # ---------------------------------------------------------------------------
+  # Desktop packaging verification: builds the real macOS bundle and asserts
+  # that the .app and .dmg artifacts exist (unsigned CI build).
+  # ---------------------------------------------------------------------------
+  tauri-package-check:
+    name: Tauri Package Check (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri app and DMG (unsigned)
+        run: npm run tauri build
+
+      - name: Verify bundle artifacts exist
+        run: |
+          set -euo pipefail
+          APP_DIR="src-tauri/target/release/bundle/macos"
+          DMG_DIR="src-tauri/target/release/bundle/dmg"
+
+          test -d "$APP_DIR/Fox.app" || { echo "::error::Missing Fox.app under $APP_DIR"; ls -la "$APP_DIR" || true; exit 1; }
+          test -x "$APP_DIR/Fox.app/Contents/MacOS/Fox" || { echo "::error::Fox.app binary missing or not executable"; exit 1; }
+          DMG_COUNT=$(ls "$DMG_DIR"/*.dmg 2>/dev/null | wc -l | tr -d ' ')
+          test "$DMG_COUNT" -ge 1 || { echo "::error::No .dmg produced under $DMG_DIR"; ls -la "$DMG_DIR" || true; exit 1; }
+
+          echo "Fox.app: $(du -sh "$APP_DIR/Fox.app" | cut -f1)"
+          ls -lh "$DMG_DIR"/*.dmg
+
+      - name: Upload bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fox-macos-ci-bundle
+          path: |
+            src-tauri/target/release/bundle/macos/Fox.app
+            src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 7

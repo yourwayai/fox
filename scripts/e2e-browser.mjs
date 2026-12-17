@@ -1,0 +1,561 @@
+/**
+ * Fox browser E2E smoke suite (Task 21).
+ *
+ * Boots the real Vite dev server, drives the real application in Chromium
+ * through Playwright, and verifies the five user-facing guarantees that the
+ * unit suite can only check at the source/contract level:
+ *
+ *   1. Mermaid security   — malicious diagram payloads render inert (no
+ *                           script, event handlers, javascript: links, or
+ *                           external CSS/SVG beacons; no request to tracker host).
+ *   2. Remote image gate  — external Markdown images are blocked by default
+ *                           and produce zero network requests to the image host.
+ *   3. API key masking    — a saved key is shown masked and never appears in the
+ *                           DOM or in the settings input after reopening.
+ *   4. Workspace boundary — web folder imports keep only Markdown files and
+ *                           drop ignored dirs (node_modules / .git / dist).
+ *   5. Edit save          — entering edit mode, typing, saving shows the save
+ *                           notice, updates the document, and never fires a
+ *                           native disk write in browser (sandbox) mode.
+ *
+ * Usage:
+ *   npm run e2e                 # uses bundled Chromium, falls back to `channel: chrome`
+ *   PW_CHANNEL=chrome npm run e2e
+ *   PW_BROWSER_PATH=/path/to/chrome npm run e2e
+ *
+ * In CI: `npx playwright install --with-deps chromium` then `npm run e2e`.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+
+const HOST = '127.0.0.1';
+const VIEWPORT = { width: 1440, height: 900 };
+
+// Test fixtures -----------------------------------------------------------------
+
+const MERMAID_PAYLOAD_DOC = [
+  '# Mermaid security fixture',
+  '',
+  '```mermaid',
+  'flowchart TD',
+  'A["<img src=x onerror=alert(1)>"]',
+  'click A "javascript:alert(1)" "Run"',
+  '```',
+  '',
+].join('\n');
+
+const REMOTE_IMAGE_DOC = [
+  '# Remote image fixture',
+  '',
+  '![tracker-pixel](https://tracker.example/pixel.svg)',
+  '',
+].join('\n');
+
+const EDIT_DOC = [
+  '# Edit save fixture',
+  '',
+  'Original paragraph.',
+  '',
+].join('\n');
+
+const SECRET_KEY = 'sk-e2e-secret-ABCD1234WXYZ';
+const MASKED_KEY = 'sk-••••••••WXYZ';
+
+// Process-wide tracking so a leak in one scenario fails loudly.
+
+const pageErrors = [];
+
+function attachErrorTracking(page, label) {
+  page.on('pageerror', (err) => {
+    pageErrors.push(`[${label}] pageerror: ${err.message}`);
+  });
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      // Scenario-specific expected noise is tracked per page via
+      // `page.__allowConsoleErrors` (set before the scenario runs).
+      const allow = page.__allowConsoleErrors || [];
+      if (allow.some((re) => re.test(text))) return;
+      pageErrors.push(`[${label}] console.error: ${text}`);
+    }
+  });
+}
+
+async function launchBrowser() {
+  const channel = process.env.PW_CHANNEL;
+  const executablePath = process.env.PW_BROWSER_PATH;
+  const attempts = [];
+
+  if (executablePath) {
+    attempts.push({ name: `PW_BROWSER_PATH=${executablePath}`, options: { executablePath } });
+  } else if (channel) {
+    attempts.push({ name: `channel=${channel}`, options: { channel } });
+  } else {
+    attempts.push({ name: 'bundled chromium', options: {} });
+    if (process.platform === 'darwin') {
+      attempts.push({ name: 'channel=chrome (macOS fallback)', options: { channel: 'chrome' } });
+    } else {
+      attempts.push({ name: 'channel=chrome (fallback)', options: { channel: 'chrome' } });
+    }
+  }
+
+  const errors = [];
+  for (const attempt of attempts) {
+    try {
+      const browser = await chromium.launch({ headless: true, ...attempt.options });
+      console.log(`  · browser: ${attempt.name} (${browser.version()})`);
+      return browser;
+    } catch (err) {
+      errors.push(`${attempt.name}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+    }
+  }
+  throw new Error(
+    `Unable to launch Chromium for E2E.\n${errors.map((e) => `  - ${e}`).join('\n')}\n` +
+      'Run "npx playwright install chromium" or set PW_CHANNEL=chrome / PW_BROWSER_PATH.'
+  );
+}
+
+async function newScenarioContext(browser, baseUrl, label) {
+  const context = await browser.newContext({ viewport: VIEWPORT });
+  const page = await context.newPage();
+  attachErrorTracking(page, label);
+  await page.addInitScript(() => {
+    window.__foxE2EDialogs = 0;
+    window.alert = () => {
+      window.__foxE2EDialogs += 1;
+    };
+  });
+  // All scenarios in this suite are pure client-side; never let a stray
+  // request escape to a real external host.
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    const isLocal = url.startsWith(baseUrl) || url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('about:');
+    if (isLocal) return route.continue();
+    return route.abort();
+  });
+  return { context, page };
+}
+
+function findFileInputs(page) {
+  return {
+    single: page.locator('input[type="file"][accept=".md,.markdown"]'),
+    folder: page.locator('input[type="file"][webkitdirectory]'),
+  };
+}
+
+/// Scenario 1 — Mermaid security ------------------------------------------------
+
+async function scenarioMermaidSecurity(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'mermaid');
+  const externalRequests = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!url.startsWith(baseUrl) && !url.startsWith('data:') && !url.startsWith('blob:')) {
+      externalRequests.push(url);
+    }
+  });
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    const { single } = findFileInputs(page);
+    await single.setInputFiles({
+      name: 'mermaid-security.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(MERMAID_PAYLOAD_DOC, 'utf-8'),
+    });
+
+    // The file bar shows the new document name.
+    await page.getByText('mermaid-security.md').first().waitFor({ timeout: 10_000 });
+
+    // Mermaid renders asynchronously through a dynamic import + sanitize pass.
+    // Wait until an SVG appears inside the Mermaid block (or the block falls
+    // back to "syntax error" source view, which also means nothing executed).
+    const mermaidBlock = page.locator('[class*="my-4"][class*="rounded-xl"]', { hasText: 'MERMAID' }).first();
+    await mermaidBlock.waitFor({ timeout: 20_000 });
+
+    // Mermaid renders asynchronously inside the markdown body. Wait until a
+    // diagram SVG is present (some KaTeX icons also emit <svg>, so scope the
+    // wait to the rendered body and exclude tiny icon SVGs).
+    await page.waitForFunction(
+      () => {
+        const body = document.querySelector('.markdown-body');
+        if (!body) return false;
+        const bigSvg = Array.from(body.querySelectorAll('svg')).some((svg) => {
+          const rect = svg.getBoundingClientRect();
+          return rect.width >= 40 && rect.height >= 40;
+        });
+        return bigSvg || body.innerText.includes('语法尚未闭合');
+      },
+      { timeout: 30_000 }
+    );
+
+    const findings = await page.evaluate(() => {
+      const body = document.querySelector('.markdown-body');
+      if (!body) return { ok: false, reason: 'markdown body missing' };
+      const svgRoots = Array.from(body.querySelectorAll('svg')).filter((svg) => {
+        const rect = svg.getBoundingClientRect();
+        return rect.width >= 40 && rect.height >= 40;
+      });
+      for (const root of svgRoots) {
+        if (root.querySelector('script, foreignObject, iframe, object, embed, image')) {
+          return { ok: false, reason: 'active/external-content element inside rendered SVG' };
+        }
+        for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
+          for (const attr of Array.from(el.attributes)) {
+            if (/^on/i.test(attr.name)) {
+              return { ok: false, reason: `event attribute survived: ${attr.name}` };
+            }
+            if (/^(?:href|xlink:href)$/i.test(attr.name) && /^\s*(?:javascript|vbscript|data):/i.test(attr.value)) {
+              return { ok: false, reason: `dangerous URL survived in ${attr.name}: ${attr.value}` };
+            }
+          }
+        }
+        if (root.outerHTML.includes('tracker.example')) {
+          return { ok: false, reason: 'external beacon URL survived in rendered SVG' };
+        }
+      }
+      // The script tag payload must never exist as an executable node.
+      if (body.querySelector('script')) return { ok: false, reason: 'script element inside rendered markdown' };
+      return { ok: true, svgCount: svgRoots.length };
+    });
+    assert.ok(findings.ok, `Mermaid sanitization failed: ${findings.reason || 'unknown'}`);
+    assert.ok(findings.svgCount >= 1, 'expected at least one sanitized Mermaid SVG to render');
+
+    // No dialogs were triggered (onerror / click javascript: payload).
+    const dialogs = await page.evaluate(() => window.__foxE2EDialogs || 0).catch(() => 0);
+    assert.equal(dialogs, 0, 'malicious payload must not open alert()');
+    assert.deepEqual(
+      externalRequests.filter((u) => !u.startsWith(baseUrl)),
+      [],
+      `Mermaid document must not cause external network requests, got: ${externalRequests.join(', ')}`
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 2 — Remote image gate ----------------------------------------------
+
+async function scenarioRemoteImageGate(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'remote-image');
+  // Expected in this scenario: (a) React warns about the gate's <div> living
+  // inside the <p> react-markdown wraps an image paragraph in — pre-existing
+  // markup shape that predates this suite; (b) the aborted tracker request
+  // logs "Failed to load resource" once the user opts in.
+  page.__allowConsoleErrors = [
+    /validateDOMNesting/,
+    /Failed to load resource: net::ERR_FAILED/,
+  ];
+  const imageRequests = [];
+  page.on('request', (req) => {
+    if (/tracker\.example/i.test(req.url())) imageRequests.push(req.url());
+  });
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    const { single } = findFileInputs(page);
+    await single.setInputFiles({
+      name: 'remote-image.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(REMOTE_IMAGE_DOC, 'utf-8'),
+    });
+
+    await page.getByText('remote-image.md').first().waitFor({ timeout: 10_000 });
+
+    // Blocked-by-default gate card is shown with hostname badge and actions.
+    await page.getByText('外链图片已拦截').waitFor({ timeout: 10_000 });
+    await page.getByText('防信标追踪').waitFor({ timeout: 5_000 });
+    await page.getByText('tracker.example').first().waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: '加载此图' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: '信任域名' }).waitFor({ timeout: 5_000 });
+
+    // Give the browser a beat: no <img> for the remote URL may be mounted and
+    // no request may be issued while the gate is closed.
+    await page.waitForTimeout(600);
+    const mountedRemoteImages = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('img')).filter((img) => /tracker\.example/i.test(img.src)).length
+    );
+    assert.equal(mountedRemoteImages, 0, 'blocked remote image must not mount an <img> element');
+    assert.deepEqual(imageRequests, [], `blocked remote image must not issue network requests, got: ${imageRequests.join(', ')}`);
+
+    // The user explicitly opts in for one image: the gate unmounts and the
+    // document issues the request. Our catch-all route aborts it, so the gate
+    // then shows its "load failed" fallback — the expected UX when offline.
+    await page.getByRole('button', { name: '加载此图' }).click();
+    await page.getByText('外链图片加载失败').waitFor({ timeout: 5_000 });
+    await page.waitForFunction(() => !document.body.innerText.includes('外链图片已拦截'), {
+      timeout: 5_000,
+    });
+    assert.equal(imageRequests.length, 1, `expected exactly one attempted request after opt-in, got ${imageRequests.length}`);
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 3 — API key masking ------------------------------------------------
+
+async function scenarioApiKeyMasking(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'api-key');
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    // Open settings via the gear icon (stable title selector).
+    await page.locator('button[title="配置 AI 服务"]').click();
+    await page.getByPlaceholder('sk-...').waitFor({ timeout: 10_000 });
+
+    // Type the secret and save.
+    await page.getByPlaceholder('sk-...').fill(SECRET_KEY);
+    await page.getByRole('button', { name: '保存并使用' }).click();
+
+    // Settings closed; reopen to verify the masked placeholder state.
+    await page.locator('button[title="配置 AI 服务"]').click();
+    await page.getByText('脱敏占位').waitFor({ timeout: 10_000 });
+    await page.getByText(MASKED_KEY).first().waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: '更换密钥' }).waitFor({ timeout: 5_000 });
+
+    // Nothing in the visible DOM (or input values) may contain the full key.
+    const domLeak = await page.evaluate((secret) => {
+      const html = document.documentElement.outerHTML;
+      const inputs = Array.from(document.querySelectorAll('input')).map((i) => i.value || '');
+      return html.includes(secret) || inputs.some((v) => v.includes(secret));
+    }, SECRET_KEY);
+    assert.equal(domLeak, false, 'plaintext API key leaked into the DOM while masked');
+
+    // The masked field must show only the safe shape, not the middle of the key.
+    const settingsText = await page.locator('body').innerText();
+    assert.ok(settingsText.includes('脱敏占位'), 'masked placeholder badge missing');
+    assert.ok(!settingsText.includes('ABCD1234'), 'middle segment of the API key leaked into text');
+
+    // Closing and reopening the page (fresh load, same storage) keeps the mask.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+    await page.locator('button[title="配置 AI 服务"]').click();
+    await page.getByText('脱敏占位').waitFor({ timeout: 10_000 });
+    const leakAfterReload = await page.evaluate(
+      (secret) => document.documentElement.outerHTML.includes(secret),
+      SECRET_KEY
+    );
+    assert.equal(leakAfterReload, false, 'plaintext API key leaked into the DOM after reload');
+
+    // "更换密钥" unlocks the input, but it starts empty — again no plaintext prefill.
+    await page.getByRole('button', { name: '更换密钥' }).click();
+    const newKeyInput = page.getByPlaceholder('sk-...');
+    await newKeyInput.waitFor({ timeout: 5_000 });
+    const prefilled = await newKeyInput.inputValue();
+    assert.equal(prefilled, '', 'replacing the key must not prefill the plaintext secret');
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 4 — Workspace boundary (web folder import) ---------------------------
+
+async function scenarioWorkspaceBoundary(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'workspace');
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    // Build a virtual folder through DataTransfer so webkitRelativePath is set.
+    await page.evaluate(() => {
+      const files = [
+        ['docs-kb/README.md', '# Knowledge Base Root\n\nRoot readme body.\n'],
+        ['docs-kb/guide/intro.markdown', '# Guide Intro\n\nGuide body.\n'],
+        ['docs-kb/guide/notes.txt', 'plain text should be ignored\n'],
+        ['docs-kb/node_modules/pkg/README.md', '# Ignored dependency readme\n'],
+        ['docs-kb/.git/README.md', '# Ignored git readme\n'],
+        ['docs-kb/dist/README.md', '# Ignored dist readme\n'],
+        ['docs-kb/assets/logo.png', 'not-a-markdown'],
+      ];
+      const dt = new DataTransfer();
+      for (const [rel, content] of files) {
+        const file = new File([content], rel.split('/').pop(), {
+          type: rel.endsWith('.png') ? 'image/png' : 'text/markdown',
+        });
+        Object.defineProperty(file, 'webkitRelativePath', { value: rel });
+        dt.items.add(file);
+      }
+      const input = document.querySelector('input[type="file"][webkitdirectory]');
+      if (!input) throw new Error('folder input missing');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    // Workspace root + total count (2 valid Markdown files).
+    await page.getByText('docs-kb').first().waitFor({ timeout: 10_000 });
+    const badge = page.locator('span.text-\\[10px\\]', { hasText: '2' }).first();
+    await badge.waitFor({ timeout: 10_000 });
+
+    await page.waitForTimeout(300);
+    const bodyText = await page.locator('body').innerText();
+
+    // Valid markdown files are indexed; non-markdown + ignored dirs are not.
+    assert.ok(bodyText.includes('README.md'), 'root README.md should be listed');
+    assert.ok(bodyText.includes('guide'), 'guide folder should be listed');
+    const forbidden = [
+      'Ignored dependency readme',
+      'Ignored git readme',
+      'Ignored dist readme',
+      'plain text should be ignored',
+      'node_modules',
+      '.git',
+    ];
+    for (const needle of forbidden) {
+      assert.ok(!bodyText.includes(needle), `workspace boundary violated: "${needle}" leaked into the sidebar`);
+    }
+
+    // Count only the two valid files: README.md + guide/intro.markdown.
+    const totalFromBadge = await badge.innerText();
+    assert.equal(totalFromBadge.trim(), '2', `expected 2 markdown files, badge said ${totalFromBadge}`);
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 5 — Edit + save (browser sandbox mode) --------------------------------
+
+async function scenarioEditSave(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'edit-save');
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    // In browser mode there is no Tauri bridge, so a stray native invoke would
+    // throw. Track it if it ever happens.
+    await page.evaluate(() => {
+      window.__foxInvokeCalls = [];
+      const original = window.__TAURI_INTERNALS__;
+      window.__TAURI_INTERNALS__ = {
+        invoke: (...args) => {
+          window.__foxInvokeCalls.push(args[0]);
+          return Promise.reject(new Error('browser sandbox: no native invoke'));
+        },
+      };
+      window.__foxRestoreTauri = () => {
+        window.__TAURI_INTERNALS__ = original;
+      };
+    });
+
+    const { single } = findFileInputs(page);
+    const editDocName = 'edit-save-e2e.md';
+    await single.setInputFiles({
+      name: editDocName,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(EDIT_DOC, 'utf-8'),
+    });
+    await page.getByText(editDocName).first().waitFor({ timeout: 10_000 });
+
+    // Enter edit mode via the read-only toggle button. The ChatPanel also has
+    // a textarea, so select the editor by its placeholder.
+    await page.getByRole('button', { name: '只读' }).click();
+    const textarea = page.getByPlaceholder('在此轻量编辑 Markdown 原文… (Tab 缩进 · Cmd/Ctrl+S 保存)');
+    await textarea.waitFor({ timeout: 5_000 });
+    assert.equal(await textarea.inputValue(), EDIT_DOC, 'edit draft should start from the document content');
+
+    // Browser mode: no filePath -> "保存更改" (session save, not disk write).
+    const saveBtn = page.getByRole('button', { name: '保存更改' });
+    await saveBtn.waitFor({ timeout: 5_000 });
+
+    // Modify the source and save.
+    await textarea.fill(`${EDIT_DOC}Appended by E2E edit mode.\n`);
+    await saveBtn.click();
+
+    // Save notice appears and the saved content is reflected in the document.
+    await page.getByText('已更新当前文档视图').waitFor({ timeout: 5_000 });
+
+    // Leaving edit mode shows the updated rendered document.
+    await page.getByRole('button', { name: '完成' }).click();
+    await page.getByText('Appended by E2E edit mode.').waitFor({ timeout: 10_000 });
+
+    // Re-entering edit mode loads the saved content as the draft again.
+    await page.getByRole('button', { name: '只读' }).click();
+    await textarea.waitFor({ timeout: 5_000 });
+    const reopenedDraft = await textarea.inputValue();
+    assert.ok(
+      reopenedDraft.includes('Appended by E2E edit mode.'),
+      're-entering edit mode must reload the saved session content'
+    );
+
+    // No native disk write was attempted in browser mode.
+    const invokes = await page.evaluate(() => window.__foxInvokeCalls || []);
+    assert.deepEqual(invokes, [], `browser mode must not invoke native commands, got: ${invokes.join(', ')}`);
+  } finally {
+    await context.close();
+  }
+}
+
+// Runner -----------------------------------------------------------------------
+
+async function main() {
+  console.log('🧪 Fox browser E2E suite (Playwright/Chromium)\n');
+
+  // Note: do NOT set `optimizeDeps.noDiscovery` here. A cold Vite server needs
+  // its dependency pre-bundling pass so CJS packages (e.g. `debug`, imported by
+  // Mermaid's dependency graph) are converted to ESM before the browser loads
+  // them. The dev server warms up on the first request.
+  const server = await createServer({
+    server: { host: HOST, port: 0, strictPort: false },
+    // Use an isolated cache dir so concurrent `npm test` (SSR) never races on
+    // node_modules/.vite with the browser pre-bundling pass.
+    cacheDir: 'node_modules/.vite-e2e',
+    logLevel: 'error',
+  });
+  await server.listen();
+  const address = server.httpServer?.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  assert.ok(port > 0, 'vite dev server failed to bind a port');
+  const baseUrl = `http://${HOST}:${port}/`;
+
+  console.log(`  · Vite dev server: ${baseUrl}`);
+  const browser = await launchBrowser();
+
+  const scenarios = [
+    ['Mermaid security: malicious diagram payload renders inert with no external requests', scenarioMermaidSecurity],
+    ['Remote image gate: external images are blocked by default with zero network requests', scenarioRemoteImageGate],
+    ['API key masking: saved key is shown masked and never leaks into the DOM', scenarioApiKeyMasking],
+    ['Workspace boundary: folder import keeps only Markdown and drops ignored directories', scenarioWorkspaceBoundary],
+    ['Edit save: edit mode saves to session, shows notice, and updates the document', scenarioEditSave],
+  ];
+
+  let passed = 0;
+  let failed = 0;
+  const startedAt = Date.now();
+
+  try {
+    for (const [name, fn] of scenarios) {
+      const t0 = Date.now();
+      try {
+        await fn(browser, baseUrl);
+        console.log(`  ✓ ${name} (${Date.now() - t0}ms)`);
+        passed++;
+      } catch (err) {
+        console.error(`  ✗ ${name} (${Date.now() - t0}ms)`);
+        console.error('   ', err instanceof Error ? err.stack || err.message : String(err));
+        failed++;
+      }
+    }
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+
+  console.log(`\n📊 E2E result: ${passed} passed, ${failed} failed (${Date.now() - startedAt}ms)`);
+  if (pageErrors.length > 0) {
+    console.error('\nUncaught page errors:');
+    for (const e of pageErrors) console.error('  -', e);
+    process.exitCode = 1;
+  }
+  if (failed > 0) {
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

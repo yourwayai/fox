@@ -1103,6 +1103,61 @@ ${'后续内容 '.repeat(100)}
       assert.ok(reader.includes('合并'), 'banner offers merge');
     });
 
+    // Test 24: CI quality & security gates contract (Task 21)
+    await test('CI: workflow gates Rust fmt/clippy/test, npm audit, browser E2E, and Tauri packaging', () => {
+      const root = process.cwd();
+      const ci = fs.readFileSync(path.join(root, '.github', 'workflows', 'build.yml'), 'utf-8');
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+
+      // Triggers: every push to main and every PR runs the full gate set.
+      assert.ok(/^on:/m.test(ci), 'CI must declare triggers');
+      assert.ok(/pull_request:/.test(ci), 'CI must run on pull requests');
+      assert.ok(/\bmain\b/.test(ci), 'CI must run on main');
+
+      // Frontend gates
+      assert.ok(ci.includes('npm audit --omit=dev --audit-level=high'), 'CI must gate on production dependency audit');
+      assert.ok(ci.includes('npm test'), 'CI must run the unit test suite');
+      assert.ok(ci.includes('npm run build'), 'CI must typecheck and build the frontend');
+
+      // Rust gates (using the pinned toolchain with rustfmt + clippy components)
+      assert.ok(ci.includes('cargo fmt --manifest-path src-tauri/Cargo.toml --check'), 'CI must gate on rustfmt');
+      assert.ok(
+        /cargo clippy(?:[^\n]*src-tauri[^\n]*)?[^\n]*--all-targets[^\n]*-- -D warnings/.test(ci),
+        'CI must gate on clippy with warnings denied'
+      );
+      assert.ok(ci.includes('cargo test --manifest-path src-tauri/Cargo.toml'), 'CI must run cargo test');
+
+      const toolchain = fs.readFileSync(path.join(root, 'src-tauri', 'rust-toolchain.toml'), 'utf-8');
+      assert.ok(/channel\s*=\s*"stable"/.test(toolchain), 'rust-toolchain.toml must pin the stable channel');
+      assert.ok(/components\s*=.*rustfmt/.test(toolchain), 'rust-toolchain.toml must install rustfmt');
+      assert.ok(/components\s*=.*clippy/.test(toolchain), 'rust-toolchain.toml must install clippy');
+
+      // Browser E2E gate
+      assert.ok(ci.includes('npx playwright install'), 'CI must install the Playwright browser');
+      assert.ok(ci.includes('npm run e2e'), 'CI must run the browser E2E suite');
+      assert.equal(typeof pkg.scripts.e2e, 'string', 'e2e npm script must exist');
+      const e2e = fs.readFileSync(path.join(root, 'scripts', 'e2e-browser.mjs'), 'utf-8');
+      for (const scenario of [
+        'Mermaid security',
+        'Remote image gate',
+        'API key masking',
+        'Workspace boundary',
+        'Edit save',
+      ]) {
+        assert.ok(e2e.includes(scenario), `E2E suite must cover: ${scenario}`);
+      }
+
+      // Desktop packaging verification with artifact existence check
+      assert.ok(ci.includes('npm run tauri build'), 'CI must build the Tauri desktop bundle');
+      assert.ok(ci.includes('bundle/macos/Fox.app'), 'CI must assert the macOS .app exists');
+      assert.ok(/bundle\/dmg\/\*\.dmg/.test(ci), 'CI must assert a .dmg artifact exists');
+      assert.ok(ci.includes('Upload bundle artifacts'), 'CI must upload the verified bundle artifacts');
+
+      // No failing check may be hidden behind continue-on-error / if: always() on the gate steps.
+      assert.ok(!/continue-on-error:\s*true/.test(ci), 'CI gates must not use continue-on-error');
+      assert.ok(!/if:\s*always\(\)/.test(ci), 'CI gates must not be bypassed with if: always()');
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);
