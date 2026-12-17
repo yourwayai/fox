@@ -56,12 +56,18 @@ async function run(): Promise<void> {
       },
     },
     {
-      name: 'CSS URL beacon from Mermaid style directive is removed',
+      name: 'CSS URL beacon from Mermaid themeCSS directive is removed',
       run: async () => {
+        // Mermaid's flowchart `style` directive rejects raw url() tokens, so the
+        // beacon is injected through the init themeCSS config instead. This
+        // exercises a diagram Mermaid actually renders.
         const { svg } = await mermaid.render(
           'mermaid-security-css-url',
-          'flowchart TD\nA[Node]\nstyle A fill:url(https://tracker.example/pixel.svg)'
+          '%%{init: {"themeCSS": ".node rect { fill: url(https://tracker.example/pixel.svg); }"}}%%\nflowchart TD\nA[Node]'
         );
+        if (!svg.includes('tracker.example')) {
+          throw new Error('Mermaid CSS URL fixture no longer emits an external url() beacon');
+        }
         assertNoActiveSvgContent(sanitizeMermaidSvg(svg), 'Mermaid CSS URL');
       },
     },
