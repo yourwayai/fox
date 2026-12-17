@@ -117,17 +117,20 @@ npm run bundle:dmg     # 生产打包并一键封装 macOS .dmg 磁盘镜像
 npm run notarize:macos # macOS Developer ID 签名与 notarytool 公证（需配置证书凭据）
 ```
 
-**测试** — 17 项自动化用例覆盖 TOC 解析、文档 ID、视口截取、存储适配、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎与 macOS 签名公证配置：
+**测试** — 26 项单元 / 契约用例（`npm test`）、5 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、Bundle 体积预算与 CI 门禁契约：
 
 ```bash
-npm test
+npm test            # 单元 / 契约用例
+npm run e2e         # Playwright 浏览器 E2E（需先 npx playwright install chromium）
+npm run test:rust   # Rust 后端单元测试
+npm run build:budget # 生产构建后的 gzip 体积预算校验
 ```
 
 <br>
 
 ## 设计原则
 
-> **只读沙箱** — 不修改原文档，禁用危险 HTML 执行
+> **默认只读，慎写原文** — 阅读器默认处于「只读沙箱」，不写入任何源文件，并禁用危险 HTML / 脚本执行；仅当用户主动切换到「编辑」模式并保存（或确认 Patch）时才会写回源文件，写回前检测外部修改并支持「覆盖 / 重新载入 / 合并」三选一，写入采用同目录临时文件 + 原子替换，避免半截文件
 >
 > **隐私优先** — 直连用户端点，零遥测、零中间代理
 >
@@ -139,6 +142,7 @@ npm test
 
 - [项目规划书](docs/Fox_Markdown_AI_伴读工具项目规划书.md) — 完整产品设计、安全红线与路线图
 - [任务清单与演进规划](docs/TODO.md) — 阶段里程碑与详细待办清单 (Todo List)
+- [生产包体积基线与预算](docs/BUNDLE_BUDGET.md) — 首屏 / vendor / Mermaid 懒加载 chunk 的 gzip 基线与门禁预算
 - [macOS 签名与公证指南](docs/APPLE_NOTARIZATION.md) — Developer ID 证书与 `notarytool` 自动化公证配置说明
 
 <br>

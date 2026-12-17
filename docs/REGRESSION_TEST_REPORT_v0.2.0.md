@@ -1,8 +1,10 @@
 # Fox v0.2.0 线上回归测试与验收报告
 
-> **测试日期**：2026-12-16  
+> **测试日期**：2026-12-16（v0.2.0 线上回归）· **整改回填**：2026-12-17（Phase E 体检整改后）  
 > **测试目标**：[https://foxai.app.tc/](https://foxai.app.tc/)（线上 Web 部署）与 [GitHub Release v0.2.0](https://github.com/yourwayai/fox/releases/tag/v0.2.0)（提交 `b8d4d5e`）  
 > **参照基准**：《[Fox_Markdown_AI_伴读工具项目规划书.md](Fox_Markdown_AI_伴读工具项目规划书.md)》第 9.1～9.3 节与 Phase C 交付特性
+
+> 📌 **回填说明**：第一节表格保留 2026-12-16 线上回归当日的原始数字（`17 passed` / `2 passed`）。该日之后主干合入了 Phase E 体检整改（Mermaid 安全边界、公证凭据脱敏、依赖升级、IndexedDB 清理、外部编辑冲突保护、CI 门禁、包体积预算），当前本地最新实测基线见文末「**五、Phase E 整改后实测基线（2026-12-17）**」，自动化数量已增至 **`npm test` 26/26 · `npm run e2e` 5/5 · `cargo test` 6/6**。
 
 ---
 
@@ -97,3 +99,43 @@
 
 - **核心链路与安全红线**：v0.2.0 在核心伴读交互、持久化恢复、外发域名确认、API Key 脱敏、外链图片防信标、脚本/危险协议过滤以及 Release 跨平台构建交付方面 **全部通过验收**。
 - **上线与用户验证建议**：建议先修复上述 **#1（浅色代码块文字对比度）** 与 **#2（划选工具条折行）** 两项直接影响首次阅读观感的 P1 问题并重新部署至 `https://foxai.app.tc/`，再依照《[USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md)》邀请 5～10 名目标用户开展真实阅读验证。
+
+---
+
+## 五、Phase E 整改后实测基线（2026-12-17 回填）
+
+> 本节记录体检整改（`docs/TODO.md` 阶段五，Item 0 与 Task 16～23）完成后的本地实测状态，用于替代第一节表格中已过时的「17 passed / 2 passed」作为当前基线。
+
+### 5.1 自动化基线
+
+| 检查维度 | 命令 | 结果 | 详情 |
+| :--- | :--- | :---: | :--- |
+| 单元 / 契约测试 | `npm test` | ✅ 通过 | **26 passed, 0 failed**（原 17 项 + Test 19~25：Mermaid 安全、公证脱敏、IndexedDB 清理、外部编辑冲突、CI 门禁、Bundle 预算） |
+| 浏览器 E2E | `npm run e2e`（Playwright + 真实 Chromium） | ✅ 通过 | **5 passed, 0 failed**：Mermaid 安全、外链图片拦截、API Key 脱敏、工作区边界、编辑保存 |
+| Rust 后端测试 | `cargo test` | ✅ 通过 | **6 passed, 0 failed**（原 2 项 + 外部编辑冲突检测、原子写入、失败不留临时文件、中断写入四项） |
+| Rust 静态检查 | `cargo fmt --check` · `cargo clippy --all-targets -- -D warnings` | ✅ 通过 | 0 差异 / 0 告警 |
+| 前端构建与体积预算 | `npm run build` · `npm run build:budget` | ✅ 通过 | 入口 `index` 104.9 KB gz（原 272 KB gz）· 首屏 JS 271.2 KB gz · 全部 JS 1681.2 KB gz，全部在 `docs/BUNDLE_BUDGET.md` 预算内 |
+| 依赖审计 | `npm audit --omit=dev --audit-level=high` | ✅ 通过 | **0 漏洞**（原 1 high DOMPurify + 4 low KaTeX 全部清零） |
+| macOS 桌面打包 | `npm run tauri build` | ✅ 通过 | 产出 `Fox.app`（`mainBinaryName: Fox`）与 `Fox_*.dmg` |
+
+### 5.2 回归问题清单状态
+
+| 编号 | 问题 | 状态 |
+| :---: | :--- | :--- |
+| #1 | 浅色模式代码块未高亮 Token 极暗 | ✅ 已修复（`CodeBlock.tsx` 补 `text-neutral-200`，Test 18 断言），**待重新部署线上** |
+| #2 | 划选浮动工具条靠近右边界竖向折行 | ✅ 已修复（拆分定位/动画层 + `clampFloatingToolbarX` 钳制，Test 18 断言），**待重新部署线上** |
+| #3 | 对话生成记录后 `ChatPanel` 顶栏重叠 | ⏳ 待 Task 15（P2 布局打磨） |
+| #4 | 工作区侧边栏 + 双栏编辑同时展开时 `MarkdownReader` 顶栏徽章重叠 | ⏳ 待 Task 15（P2 布局打磨） |
+| #5 | `390×844` 移动端左右强制分栏拥挤 | ⏳ 待 Task 15（P2 布局打磨） |
+
+### 5.3 体检整改完成情况
+
+- ✅ Mermaid 渲染安全边界收紧（`securityLevel: 'strict'` + DOMPurify SVG 清洗 + CSP 最小策略 + `assetProtocol.scope` 收窄）
+- ✅ macOS 公证凭据日志脱敏（敏感参数渲染为 `[REDACTED]`、子进程输出脱敏）
+- ✅ 生产依赖审计清零（`dompurify@3.5.1`、`katex@0.19.1` overrides）
+- ✅ IndexedDB 文档数据完整清理（修复 `keyPath` 写错导致数据从未写入的隐藏缺陷）
+- ✅ 外部编辑冲突保护（哈希 + mtime 检测、覆盖 / 重新载入 / 合并三选一、原子写入）
+- ✅ CI 四门禁（`frontend` / `rust` / `e2e` / `tauri-package-check`）+ 包体积 gzip 预算门禁
+- ✅ README / README_EN / 本报告 / `docs/TODO.md` 与当前实现对齐（Task 23）
+- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）需最新代码部署线上后招募 5～10 名用户；顺序 8（Task 15 · P2 布局 + 正式公证发布 v0.2.1）依赖顺序 7，且正式公证需在 GitHub Secrets 配置 Apple Developer 凭据。
+

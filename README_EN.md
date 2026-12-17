@@ -117,17 +117,20 @@ npm run bundle:dmg     # package production macOS .dmg installer
 npm run notarize:macos # sign & notarize macOS app/DMG via xcrun notarytool
 ```
 
-**Tests** — 17 automated cases covering TOC parsing, doc IDs, viewport extraction, storage adapters, shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, and macOS notarization config:
+**Tests** — 26 unit/contract cases (`npm test`), 5 real-Chromium browser scenarios (`npm run e2e`), and 6 Rust backend tests (`npm run test:rust`) covering TOC parsing, doc IDs, viewport extraction, storage adapters (including real IndexedDB writes and delete cleanup), shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, external-edit conflict protection and atomic writes, Mermaid SVG sanitization, notarization credential redaction, bundle size budget, and CI gate contracts:
 
 ```bash
-npm test
+npm test             # unit / contract cases
+npm run e2e          # Playwright browser E2E (run npx playwright install chromium first)
+npm run test:rust    # Rust backend unit tests
+npm run build:budget # gzip size budget check after a production build
 ```
 
 <br>
 
 ## Design Principles
 
-> **Read-only sandbox** — never alters source files; blocks unsafe HTML execution
+> **Read-only by default** — the reader starts in a read-only sandbox that never writes source files and blocks unsafe HTML / script execution; files are written only after you explicitly switch to Edit mode and save (or confirm a patch). Before writing, Fox detects external modifications and offers overwrite / reload / merge, and writes via a same-directory temp file + atomic rename so a failure never leaves a half-written file
 >
 > **Privacy first** — direct calls to user-specified endpoints, zero telemetry, zero proxy
 >
@@ -139,6 +142,7 @@ npm test
 
 - [Project Planning Document](docs/Fox_Markdown_AI_伴读工具项目规划书.md) — Full product design, security guidelines, and roadmap
 - [Todo List & Roadmap](docs/TODO.md) — Phase milestones and detailed task checklist
+- [Bundle Size Budget](docs/BUNDLE_BUDGET.md) — gzip baseline and budget for entry / vendor / lazily loaded Mermaid chunks
 - [macOS Signing & Notarization Guide](docs/APPLE_NOTARIZATION.md) — Developer ID & `notarytool` setup guide
 
 <br>
