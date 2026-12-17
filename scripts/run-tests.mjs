@@ -1103,6 +1103,54 @@ ${'后续内容 '.repeat(100)}
       assert.ok(reader.includes('合并'), 'banner offers merge');
     });
 
+    // Test 25: Bundle size budget evaluator (Task 22)
+    await test('Bundle budget: flags oversized entry/eager/lazy chunks and accepts a budget-compliant dist', async () => {
+      const os = await import('node:os');
+      const { evaluateBundleBudget, BUNDLE_BUDGET } = await import('./check-bundle-budget.mjs');
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fox-bundle-budget-'));
+      const assets = path.join(tmp, 'assets');
+      fs.mkdirSync(assets, { recursive: true });
+
+      // Small, budget-compliant fixture: entry + one vendor chunk + one lazy chunk.
+      fs.writeFileSync(
+        path.join(tmp, 'index.html'),
+        '<!doctype html><html><head><script type="module" crossorigin src="/assets/index-ok.js"></script>' +
+          '<link rel="modulepreload" crossorigin href="/assets/vendor-katex-ok.js"></head><body></body></html>'
+      );
+      fs.writeFileSync(path.join(assets, 'index-ok.js'), 'export const a = 1;\n'.repeat(20));
+      fs.writeFileSync(path.join(assets, 'vendor-katex-ok.js'), 'export const k = 2;\n'.repeat(20));
+      fs.writeFileSync(path.join(assets, 'elk-ok.js'), 'export const e = 3;\n'.repeat(20));
+
+      const okResult = evaluateBundleBudget(tmp);
+      assert.equal(okResult.ok, true, `compliant fixture must pass: ${okResult.violations.join('; ')}`);
+      assert.equal(okResult.firstLoadJs.length, 2, 'first-load JS = entry + modulepreload');
+      assert.equal(okResult.isLazy('elk-ok.js'), true, 'elk-* is classified as lazy');
+      assert.equal(okResult.isLazy('vendor-katex-ok.js'), false, 'vendor-* is not lazy');
+
+      // Oversized entry must be reported. Use pseudo-random content so gzip
+      // cannot compress it below the budget; 400 KB also exceeds the first-load budget.
+      const crypto = await import('node:crypto');
+      const big = crypto.randomBytes(400 * 1024).toString('base64');
+      fs.writeFileSync(path.join(assets, 'index-ok.js'), big);
+      const badResult = evaluateBundleBudget(tmp);
+      assert.equal(badResult.ok, false, 'oversized entry must fail');
+      assert.ok(badResult.violations.some((v) => v.includes('entry chunk index-ok.js')), 'entry violation reported');
+      assert.ok(badResult.violations.some((v) => v.includes('first-load JS')), 'first-load violation reported');
+
+      // Oversized lazy chunk must be reported against the lazy cap (not eager budget).
+      fs.writeFileSync(path.join(assets, 'index-ok.js'), 'export const a = 1;\n'.repeat(20));
+      fs.writeFileSync(path.join(assets, 'elk-ok.js'), crypto.randomBytes(600 * 1024).toString('base64'));
+      const lazyBad = evaluateBundleBudget(tmp);
+      assert.equal(lazyBad.ok, false, 'oversized lazy chunk must fail');
+      assert.ok(lazyBad.violations.some((v) => v.includes('lazy chunk elk-ok.js')), 'lazy violation reported');
+
+      // A lower budget must flip the compliant fixture to failing.
+      const tightened = evaluateBundleBudget(tmp, { ...BUNDLE_BUDGET, entryJsGz: 0.01 });
+      assert.equal(tightened.ok, false, 'tight budget must fail');
+
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
+
     // Test 24: CI quality & security gates contract (Task 21)
     await test('CI: workflow gates Rust fmt/clippy/test, npm audit, browser E2E, and Tauri packaging', () => {
       const root = process.cwd();
@@ -1152,6 +1200,15 @@ ${'后续内容 '.repeat(100)}
       assert.ok(ci.includes('bundle/macos/Fox.app'), 'CI must assert the macOS .app exists');
       assert.ok(/bundle\/dmg\/\*\.dmg/.test(ci), 'CI must assert a .dmg artifact exists');
       assert.ok(ci.includes('Upload bundle artifacts'), 'CI must upload the verified bundle artifacts');
+
+      // Bundle size budget gate (Task 22): the build step must be followed by
+      // the gzip budget check so chunk growth fails CI instead of silently shipping.
+      assert.ok(ci.includes('npm run build:budget'), 'CI must run the bundle size budget check');
+      assert.equal(typeof pkg.scripts['build:budget'], 'string', 'build:budget npm script must exist');
+      const budget = fs.readFileSync(path.join(root, 'scripts', 'check-bundle-budget.mjs'), 'utf-8');
+      assert.ok(budget.includes('BUNDLE_BUDGET'), 'budget script must define BUNDLE_BUDGET');
+      assert.ok(budget.includes('entryJsGz') && budget.includes('firstLoadJsGz') && budget.includes('lazyChunkGz'), 'budget script must cover entry, first-load and lazy chunks');
+      assert.ok(fs.existsSync(path.join(root, 'docs', 'BUNDLE_BUDGET.md')), 'bundle budget baseline must be documented');
 
       // No failing check may be hidden behind continue-on-error / if: always() on the gate steps.
       assert.ok(!/continue-on-error:\s*true/.test(ci), 'CI gates must not use continue-on-error');

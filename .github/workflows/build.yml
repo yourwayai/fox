@@ -43,6 +43,9 @@ jobs:
       - name: Typecheck and Build
         run: npm run build
 
+      - name: Bundle size budget (gzip)
+        run: npm run build:budget
+
   # ---------------------------------------------------------------------------
   # Rust backend: fmt, clippy (-D warnings), unit tests
   # ---------------------------------------------------------------------------

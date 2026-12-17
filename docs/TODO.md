@@ -10,9 +10,9 @@
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
-| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 6 / 8 | **75%** | 🚧 **进行中（P0 安全整改 + Task 18/19/20/21 已完成，待 Task 22 起）** |
+| **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 7 / 8 | **87.5%** | 🚧 **进行中（P0 安全整改 + Task 18/19/20/21/22 已完成，待 Task 23 文档收尾）** |
 
-> **基线实测（2026-12-17，Task 21 后）**：`npm test` 25/25 通过（新增 CI 门禁契约用例）· `npm run e2e` 5/5 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（`elk` 1.5 MB / `index` 925 KB 超出 500 KB 告警线）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
+> **基线实测（2026-12-17，Task 22 后）**：`npm test` 26/26 通过（新增 Bundle budget 单测 + CI 门禁契约用例）· `npm run e2e` 5/5 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（入口 `index` 104.9 KB gz / 首屏 JS 271.2 KB gz / 全部 JS 1681.2 KB gz，CI 内 `npm run build:budget` 通过）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
 
 ---
 
@@ -29,7 +29,7 @@
 | 6 | ✅ Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 已完成 | 顺序 1–5 |
 | 7 | Task 14 · 规划书 9.4 用户验证访谈 | 验收 | 3–5 天（外部） | 最新代码部署至线上 |
 | 8 | Task 15 · P2 布局打磨与正式签名发布 v0.2.1 | P2 | 1 天 | 顺序 7 |
-| 9 | Task 22 · 控制生产包体积 | P2 · 性能 | 0.5–1 天 | — |
+| 9 | ✅ Task 22 · 控制生产包体积 | P2 · 性能 | 已完成 | — |
 | 10 | Task 23 · 更新文档与验收状态 | P2 · 文档 | 0.5 天 | 全部 |
 
 **里程碑切分建议**：`v0.2.1` = 顺序 0 + 16 + 17 + 18 + 15；`v0.3.0` = 顺序 19 + 20 + 21 + 22。
@@ -277,15 +277,17 @@
 - **预估**：1 天　**依赖**：顺序 7
 - **涉及文件**：`src/components/ChatPanel.tsx` · `src/components/MarkdownReader.tsx` · `src/components/RemoteImageGate.tsx` · `docs/APPLE_NOTARIZATION.md`
 
-### 9. 控制生产包体积（P2 · 性能 · 原 Task 22）
-- **目标**：降低首屏加载和后续发布产物的体积增长（当前 `elk-*.js` 1.5 MB / gzip 464 KB，`index-*.js` 879 KB / gzip 263 KB）。
-- **待办清单**：
-  - [ ] 进一步拆分 Mermaid 图表类型与 ELK 等大型依赖（按需 import / `manualChunks`）。
-  - [ ] 为生产 JS chunk 设置体积预算并在 CI 中告警或失败。
-  - [ ] 记录首屏、KaTeX、Mermaid、编辑器路径的 gzip 体积基线，目标首屏 `index` gzip 控制在 ~150 KB 内。
-- **验收标准**：构建无大 chunk 告警或已建立预算豁免清单；基线数据写入文档。
+### ✅ 9. 控制生产包体积（P2 · 性能 · 原 Task 22 · 已完成 2026-12-17）
+- **目标**：降低首屏加载和后续发布产物的体积增长（改前 `elk-*.js` 1.5 MB / gzip 464 KB，`index-*.js` 904 KB / gzip 272 KB）。
+- **已完成清单**：
+  - [x] `vite.config.ts` 新增 `build.rollupOptions.output.manualChunks`：把 `katex` → `vendor-katex`、Markdown 管线（`react-markdown` / `remark-*` / `rehype-*` / `micromark*` / `mdast-util-*` / `hast-util-*` / `unified` / `unist-util-*` / `vfile` 等）→ `vendor-markdown`、`prismjs` → `vendor-prism`、`dompurify` → `vendor-dompurify` 拆为独立 vendor chunk；Mermaid 系列（`mermaid.core-*` / `elk-*` / `cytoscape*` / `*Diagram-*`）保持库自身的动态 `import()` 按需加载，不参与分组。
+  - [x] 结果：入口 `index-*.js` 从 **272 KB gz 降到 104.9 KB gz**（869 KB → 369 KB raw），达成「首屏 `index` gzip ~150 KB 内」目标；首屏仍为 5 个 chunk 合计 271.2 KB gz（与改前总量持平，但入口瘦身 + vendor 可跨版本缓存）；KaTeX CSS 独立为 `vendor-katex-*.css`。生产构建产物经真实 Chrome 冒烟验证：示例文档 KaTeX（4 个公式节点）与 Mermaid SVG 正常渲染，0 页面错误、0 外链请求。
+  - [x] 新增 `scripts/check-bundle-budget.mjs`（`npm run build:budget`）：读取 `dist/index.html` 与 `dist/assets`，按 gzip(level 9) 校验 `BUNDLE_BUDGET` —— 入口 130 KB / 首屏 JS 320 KB / eager chunk 110 KB / lazy chunk 500 KB / 全部 JS 1800 KB；超预算退出码 1。CI `frontend` job 在 `Typecheck and Build` 后新增 `npm run build:budget` 阻断门禁。
+  - [x] 新增 `docs/BUNDLE_BUDGET.md`：记录首屏 / KaTeX / Markdown 管线 / Prism / DOMPurify / Mermaid / ELK 的 gzip 基线、分块策略、预算字段与复现命令。
+  - [x] 单测新增 **Test 25**（`scripts/run-tests.mjs`）：对 `evaluateBundleBudget` 做合规 dist 通过、超大入口 / 超大 lazy chunk / 收紧预算均被报告的断言；Test 24 追加 CI 必须执行 `npm run build:budget` 与预算脚本 / 文档存在的契约断言。`npm test` **26/26** 通过。
+- **验收结果**：`npm run build` 成功、`npm run build:budget` 通过（Top-12 chunk 输出 + first-load 271.2 KB gz + total JS 1681.2 KB gz）、`npm test` 26/26、`npm run e2e` 5/5。剩余 >500 KB 告警仅来自 Mermaid 自身的懒加载 chunk（`elk` 451 KB gz / `mermaid.core` 151 KB gz / `cytoscape` 141 KB gz / `cynefin` 136 KB gz），属按需加载并在 `lazyPrefixes` 豁免清单内。
 - **预估**：0.5–1 天
-- **涉及文件**：`vite.config.ts` · `src/components/MermaidBlock.tsx` · `package.json`
+- **涉及文件**：`vite.config.ts` · `scripts/check-bundle-budget.mjs`（新增）· `docs/BUNDLE_BUDGET.md`（新增）· `package.json` · `scripts/run-tests.mjs` · `.github/workflows/build.yml`
 
 ### 10. 更新文档与验收状态（P2 · 文档 · 原 Task 23）
 - **目标**：让 README、回归报告和任务清单与当前实现保持一致。
@@ -309,4 +311,4 @@
 - [x] **交互与安全**：单条 `[换模型重答]`、首次外部域名确认弹窗、导出 Markdown 笔记
 - [x] **Fox 矢量吉祥物**：原生 SVG 渲染、尾巴旋转映射阅读进度、耳朵状态映射、减弱动画模式
 - [x] **桌面化底座**：Tauri 2 配置、CORS-free 原生网络、本地相对图片解析、文件关联与 Finder 参数
-- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（25/25）、`npm run e2e` 浏览器 E2E（5/5）、`cargo test`（6/6）、CI 四门禁（frontend / rust / e2e / tauri-package-check）、线上回归报告与 9.4 节用户验证工具包
+- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（26/26）、`npm run e2e` 浏览器 E2E（5/5）、`cargo test`（6/6）、CI 四门禁（frontend / rust / e2e / tauri-package-check，frontend 含 `npm run build:budget` 体积预算）、`docs/BUNDLE_BUDGET.md` 体积基线、线上回归报告与 9.4 节用户验证工具包
