@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { BookOpen, MessageSquare } from 'lucide-react';
 import { ChatPanel } from './components/ChatPanel';
 import { MarkdownReader } from './components/MarkdownReader';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
@@ -20,6 +21,9 @@ export const App: React.FC = () => {
   const setIsWorkspaceOpen = useAppStore((s) => s.setIsWorkspaceOpen);
   const triggerFocusInput = useAppStore((s) => s.triggerFocusInput);
   const [isDragging, setIsDragging] = useState(false);
+  // Below the md breakpoint the split panes are replaced by a single active
+  // pane + tab bar so neither column is squeezed to ~150px on phones.
+  const [mobilePane, setMobilePane] = useState<'chat' | 'reader'>('reader');
   const mainPaneRef = useRef<HTMLDivElement>(null);
 
   // Global Keyboard Shortcuts (Cmd+O, Cmd+Shift+O, Cmd+Shift+E, Cmd+B/T, Cmd+,, Cmd+L, Esc)
@@ -192,33 +196,83 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`flex w-screen h-screen overflow-hidden ${
+      className={`flex flex-col w-screen h-screen overflow-hidden ${
         isDragging ? 'select-none cursor-col-resize' : ''
       }`}
     >
-      {/* Collapsible Left Workspace Folder Sidebar */}
-      <WorkspaceSidebar />
-
-      {/* Main Split Area: Left AI Chat + Right Markdown Reader */}
-      <div ref={mainPaneRef} className="flex-1 min-w-0 flex h-full">
-        {/* Left AI Conversation Panel */}
-        <div style={{ width: `${splitRatio * 100}%` }} className="h-full flex-shrink-0">
-          <ChatPanel />
+      <div className="flex flex-1 min-h-0">
+        {/* Collapsible Left Workspace Folder Sidebar (desktop only — on phones
+            it would eat most of the viewport; workspace shortcuts stay in the
+            reader header on wider screens). */}
+        <div className="hidden md:contents">
+          <WorkspaceSidebar />
         </div>
 
-        {/* Draggable Divider */}
-        <div
-          onMouseDown={handleMouseDown}
-          className="w-1.5 h-full bg-neutral-200 dark:bg-neutral-800 hover:bg-fox-orange/70 cursor-col-resize transition-colors flex-shrink-0 relative group"
-        >
-          <div className="absolute inset-y-0 -left-1 -right-1 z-20" />
-        </div>
+        {/* Main Split Area: Left AI Chat + Right Markdown Reader */}
+        <div ref={mainPaneRef} className="flex flex-1 min-h-0 min-w-0">
+          {/* Left AI Conversation Panel */}
+          <div
+            data-fox-mobile-pane="chat"
+            style={{ '--fox-chat-width': `${splitRatio * 100}%` } as React.CSSProperties}
+            className={`${
+              mobilePane === 'chat' ? 'flex' : 'hidden'
+            } md:flex w-full md:w-[var(--fox-chat-width)] h-full flex-shrink-0`}
+          >
+            <ChatPanel />
+          </div>
 
-        {/* Right Markdown Reader Panel */}
-        <div className="flex-1 h-full min-w-0">
-          <MarkdownReader />
+          {/* Draggable Divider (desktop only) */}
+          <div
+            onMouseDown={handleMouseDown}
+            className="hidden md:block w-1.5 h-full bg-neutral-200 dark:bg-neutral-800 hover:bg-fox-orange/70 cursor-col-resize transition-colors flex-shrink-0 relative group"
+          >
+            <div className="absolute inset-y-0 -left-1 -right-1 z-20" />
+          </div>
+
+          {/* Right Markdown Reader Panel */}
+          <div
+            data-fox-mobile-pane="reader"
+            className={`${
+              mobilePane === 'reader' ? 'flex' : 'hidden'
+            } md:flex flex-1 h-full min-w-0`}
+          >
+            <MarkdownReader />
+          </div>
         </div>
       </div>
+
+      {/* Mobile reading / conversation tab bar */}
+      <nav
+        aria-label="移动端视图切换"
+        className="md:hidden flex h-12 flex-shrink-0 border-t border-neutral-200 dark:border-neutral-800 bg-white/90 dark:bg-[#141416]/90 backdrop-blur-sm select-none"
+      >
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'chat'}
+          onClick={() => setMobilePane('chat')}
+          className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium transition-colors ${
+            mobilePane === 'chat'
+              ? 'bg-orange-50/70 dark:bg-orange-950/30 text-fox-darkOrange dark:text-fox-orange'
+              : 'text-neutral-500 dark:text-neutral-400'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4" />
+          对话
+        </button>
+        <button
+          type="button"
+          aria-pressed={mobilePane === 'reader'}
+          onClick={() => setMobilePane('reader')}
+          className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-medium transition-colors ${
+            mobilePane === 'reader'
+              ? 'bg-orange-50/70 dark:bg-orange-950/30 text-fox-darkOrange dark:text-fox-orange'
+              : 'text-neutral-500 dark:text-neutral-400'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          阅读
+        </button>
+      </nav>
 
       {/* Settings Modal, Privacy Domain Confirm Modal & AI Diff Patch Modal */}
       <SettingsModal />

@@ -117,7 +117,7 @@ npm run bundle:dmg     # 生产打包并一键封装 macOS .dmg 磁盘镜像
 npm run notarize:macos # macOS Developer ID 签名与 notarytool 公证（需配置证书凭据）
 ```
 
-**测试** — 26 项单元 / 契约用例（`npm test`）、5 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、Bundle 体积预算与 CI 门禁契约：
+**测试** — 27 项单元 / 契约用例（`npm test`）、8 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、Bundle 体积预算、CI 门禁契约，以及窄分栏顶栏与 390px 移动端布局：
 
 ```bash
 npm test            # 单元 / 契约用例

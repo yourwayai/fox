@@ -99,14 +99,14 @@ export const FoxMascot: React.FC<FoxMascotProps> = memo(
         </div>
 
         {/* State & progress badge */}
-        <div className="flex flex-col min-w-0">
-          <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 leading-tight flex items-center gap-1.5 min-w-0">
+        <div className="fox-mascot-meta flex flex-col min-w-0">
+          <span className="fox-mascot-title text-xs font-semibold text-neutral-800 dark:text-neutral-100 leading-tight flex items-center gap-1.5 min-w-0">
             <span className="flex-shrink-0">Fox</span>
-            <span className={`text-[10px] px-1.5 py-0.5 rounded-full border font-normal whitespace-nowrap truncate ${badgeColor}`}>
+            <span className={`fox-mascot-state text-[10px] px-1.5 py-0.5 rounded-full border font-normal whitespace-nowrap truncate ${badgeColor}`}>
               {stateText}
             </span>
           </span>
-          <span className="text-[10px] text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+          <span className="fox-mascot-progress text-[10px] text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
             阅读进度 {Math.round(clampedProgress)}%
           </span>
         </div>

@@ -136,15 +136,16 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
             </div>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+          {/* Action buttons — flex-wrap + nowrap keeps each label on one line
+              when the gate card is squeezed into a phone-width reader pane. */}
+          <div className="flex flex-wrap items-center gap-1.5 self-stretch sm:self-center sm:shrink-0 sm:justify-end">
             <button
               type="button"
               onClick={() => {
                 setLocalAllowed(true);
                 onAllowImage?.(resolvedSrc);
               }}
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-700 shadow-sm transition-colors"
+              className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-700 shadow-sm transition-colors whitespace-nowrap shrink-0"
               title="单次加载这张图片"
             >
               <Eye className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
@@ -158,7 +159,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                   setLocalAllowed(true);
                   onTrustDomain?.(hostname);
                 }}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition-colors"
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition-colors whitespace-nowrap shrink-0"
                 title={`信任并自动加载来自 ${hostname} 的所有图片`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
@@ -170,7 +171,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
               <button
                 type="button"
                 onClick={onAllowAllDocImages}
-                className="px-2 py-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors"
+                className="px-2 py-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors whitespace-nowrap shrink-0"
                 title="放行本文档内所有的外链图片"
               >
                 全部放行

@@ -28,6 +28,8 @@
 | 全部 JS（66 个文件） | 66 个文件 / 1696 KB gz | **1681.2 KB gz** | 1800 | — |
 
 > 说明：分 chunk 不改变懒加载总量（Mermaid 图表全部仍是按需加载），核心收益是 **入口 chunk 从 272 KB gz 降到 105 KB gz**，并且 `vendor-*` 在应用代码变更时可继续命中缓存。
+>
+> 增量记录（Task 15，2026-12-17）：窄屏布局适配（容器查询 CSS + 移动端标签栏）使入口变为 **105.4 KB gz**、首屏 JS **271.7 KB gz**、全部 JS **1681.7 KB gz**，仍在全部预算内；`npm run build:budget` 通过。
 
 ## 分块策略（`vite.config.ts` → `build.rollupOptions.output.manualChunks`）
 

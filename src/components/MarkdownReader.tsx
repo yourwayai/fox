@@ -734,7 +734,7 @@ export const MarkdownReader: React.FC = () => {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="relative flex flex-col h-full bg-white dark:bg-[#141416] select-text transition-colors duration-150"
+      className="relative flex flex-col w-full min-w-0 h-full bg-white dark:bg-[#141416] select-text transition-colors duration-150"
     >
       {/* Drag & Drop Visual Overlay */}
       {isDraggingOver && (
@@ -754,16 +754,18 @@ export const MarkdownReader: React.FC = () => {
       {/* Top Header */}
       <div
         data-tauri-drag-region
-        className="h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-6 flex items-center justify-between gap-2 bg-white/80 dark:bg-[#141416]/80 backdrop-blur-sm z-20 flex-shrink-0 select-none"
+        className="fox-reader-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-6 flex items-center justify-between gap-2 bg-white/80 dark:bg-[#141416]/80 backdrop-blur-sm z-20 flex-shrink-0 select-none"
       >
-        {/* Document Switcher Dropdown */}
-        <div className="relative flex items-center gap-2 min-w-0 flex-1" ref={dropdownRef}>
+        {/* Document Switcher Dropdown. The outer wrapper stays relative so the
+            menu can escape; the inner wrapper clips only the header row itself. */}
+        <div className="relative min-w-0 flex-1" ref={dropdownRef}>
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <FileText className="w-4 h-4 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
 
           <button
             type="button"
             onClick={() => setIsDocDropdownOpen(!isDocDropdownOpen)}
-            className="group flex items-center gap-1.5 text-sm font-semibold text-neutral-800 dark:text-neutral-100 hover:text-fox-darkOrange dark:hover:text-fox-orange transition-colors min-w-0 max-w-[240px] truncate select-none text-left"
+            className="group flex items-center gap-1.5 text-sm font-semibold text-neutral-800 dark:text-neutral-100 hover:text-fox-darkOrange dark:hover:text-fox-orange transition-colors min-w-[72px] max-w-[240px] truncate select-none text-left"
             title="点击切换最近打开的文档"
           >
             <span className="truncate">{activeDocName || '未打开文档'}</span>
@@ -774,7 +776,7 @@ export const MarkdownReader: React.FC = () => {
             />
           </button>
 
-          <span className="hidden md:inline-flex text-xs text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded select-none flex-shrink-0 whitespace-nowrap">
+          <span className="fox-reader-read-badge hidden md:inline-flex text-xs text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded select-none flex-shrink-0 whitespace-nowrap">
             {activeDocId ? `已读 ${Math.round(readingProgress || 0)}%` : '只读'}
           </span>
 
@@ -797,16 +799,17 @@ export const MarkdownReader: React.FC = () => {
               {isEditMode ? (
                 <>
                   <Pencil className="w-3 h-3" />
-                  <span>{isDirty ? '编辑中*' : '编辑中'}</span>
+                  <span className="fox-reader-edit-label">{isDirty ? '编辑中*' : '编辑中'}</span>
                 </>
               ) : (
                 <>
                   <Lock className="w-3 h-3" />
-                  <span>只读</span>
+                  <span className="fox-reader-edit-label">只读</span>
                 </>
               )}
             </button>
           )}
+          </div>
 
           {/* Recent Docs Dropdown Menu */}
           {isDocDropdownOpen && (
@@ -872,13 +875,14 @@ export const MarkdownReader: React.FC = () => {
           )}
         </div>
 
-        {/* Right Action Icons: Workspace + Search + TOC + Open Folder + Open File */}
-        <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
+        {/* Right Action Icons: Workspace + Search + TOC + Open Folder + Open File.
+            May shrink; container queries drop text labels/count badges first. */}
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 select-none">
           {/* Workspace Sidebar Toggle */}
           <button
             type="button"
             onClick={() => setIsWorkspaceOpen(!isWorkspaceOpen)}
-            className={`flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${
+            className={`fox-reader-workspace-btn flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${
               isWorkspaceOpen
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
@@ -890,9 +894,9 @@ export const MarkdownReader: React.FC = () => {
             }
           >
             <FolderTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="hidden lg:inline">工作区</span>
+            <span className="fox-reader-action-label hidden lg:inline">工作区</span>
             {workspace && workspace.totalFiles > 0 && (
-              <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
+              <span className="fox-reader-count-badge text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {workspace.totalFiles}
               </span>
             )}
@@ -910,7 +914,7 @@ export const MarkdownReader: React.FC = () => {
             title="查找正文 (Cmd+F / Ctrl+F)"
           >
             <Search className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="hidden lg:inline">查找</span>
+            <span className="fox-reader-action-label hidden lg:inline">查找</span>
           </button>
 
           {/* Table of Contents Toggle */}
@@ -925,9 +929,9 @@ export const MarkdownReader: React.FC = () => {
             title={isTocOpen ? '收起大纲 (Cmd+B / Cmd+T)' : '展开大纲 (Cmd+B / Cmd+T)'}
           >
             <ListTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="hidden md:inline">大纲</span>
+            <span className="fox-reader-action-label hidden md:inline">大纲</span>
             {tocItems.length > 0 && (
-              <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
+              <span className="fox-reader-count-badge text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {tocItems.length}
               </span>
             )}
@@ -953,7 +957,7 @@ export const MarkdownReader: React.FC = () => {
             className="flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
             <FolderOpen className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="hidden xl:inline">打开文件夹</span>
+            <span className="fox-reader-action-label hidden xl:inline">打开文件夹</span>
           </button>
 
           <input
@@ -974,7 +978,7 @@ export const MarkdownReader: React.FC = () => {
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
             <Upload className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="hidden md:inline">打开文件</span>
+            <span className="fox-reader-action-label hidden md:inline">打开文件</span>
           </button>
         </div>
       </div>

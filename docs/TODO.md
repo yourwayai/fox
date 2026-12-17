@@ -9,10 +9,10 @@
 | **Phase A** | 生产可用与交付闭环（Task 1 ~ 4） | 4 / 4 | **100%** | ✅ **已全部完成** |
 | **Phase B** | 安全加固与体验升级（Task 5 ~ 8） | 4 / 4 | **100%** | ✅ **已全部完成（Task 5 ~ Task 8）** |
 | **Phase C** | 空间化组织与进阶演进（Task 9 ~ 11） | 3 / 3 | **100%** | ✅ **已全部完成（Task 9 ~ Task 11）** |
-| **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1 已修复，待 9.4 访谈与 P2 优化）** |
+| **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1/P2 布局均已修复，待 9.4 访谈与正式签名发布）** |
 | **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 8 / 8 | **100%** | ✅ **已全部完成（P0 安全整改 + Task 18/19/20/21/22/23 已完成；Phase D 的顺序 7/8 仍需外部条件）** |
 
-> **基线实测（2026-12-17，Task 23 后）**：`npm test` 26/26 通过（含 Bundle budget 单测 + CI 门禁契约用例）· `npm run e2e` 5/5 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（入口 `index` 104.9 KB gz / 首屏 JS 271.2 KB gz / 全部 JS 1681.2 KB gz，CI 内 `npm run build:budget` 通过）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
+> **基线实测（2026-12-17，Task 15 布局修复后）**：`npm test` 27/27 通过（含 Bundle budget 单测 + CI 门禁契约 + P2 布局契约）· `npm run e2e` 8/8 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存 / 窄分栏 Chat 顶栏 / 窄阅读区 Reader 顶栏 / 移动端单栏切换）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（入口 `index` 105.4 KB gz / 首屏 JS 271.7 KB gz / 全部 JS 1681.7 KB gz，CI 内 `npm run build:budget` 通过）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
 
 ---
 
@@ -28,7 +28,7 @@
 | 5 | ✅ Task 20 · 防止外部编辑覆盖 | P1 · 数据可靠性 | 已完成 | — |
 | 6 | ✅ Task 21 · 补齐 CI 质量与安全门禁 | P1 · 工程 | 已完成 | 顺序 1–5 |
 | 7 | Task 14 · 规划书 9.4 用户验证访谈 | 验收 | 3–5 天（外部） | 最新代码部署至线上 |
-| 8 | Task 15 · P2 布局打磨与正式签名发布 v0.2.1 | P2 | 1 天 | 顺序 7 |
+| 8 | 🚧 Task 15 · P2 布局打磨与正式签名发布 v0.2.1（**3 项布局已修复；正式公证待凭据 / 顺序 7**） | P2 | 1 天 | 顺序 7 |
 | 9 | ✅ Task 22 · 控制生产包体积 | P2 · 性能 | 已完成 | — |
 | 10 | ✅ Task 23 · 更新文档与验收状态 | P2 · 文档 | 已完成 | 全部 |
 
@@ -133,7 +133,7 @@
 
 > 注：Task 14、Task 15 已按体检建议并入阶段五执行顺序（分别为顺序 7、顺序 8），此处保留原始记录，勾选状态以阶段五为准。
 
-> **Phase E 收口状态（2026-12-17）**：阶段五 Item 0 与 Task 16～23 已全部完成（看板 Phase E **8/8 · 100%**）；文档已与当前 26/26 + E2E 5/5 + Rust 6/6 基线对齐。剩余仅 Phase D 的两项外部依赖：顺序 7（Task 14 · 9.4 用户验证需线上部署后外部招募）与顺序 8（Task 15 · P2 布局 + 正式公证发布 v0.2.1，依赖顺序 7）。
+> **Phase E 收口状态（2026-12-17）**：阶段五 Item 0 与 Task 16～23 已全部完成（看板 Phase E **8/8 · 100%**）；文档已与当前 27/27 + E2E 8/8 + Rust 6/6 基线对齐。顺序 8（Task 15）的 3 项 P2 布局已在本日修复并回归，剩余仅外部依赖：顺序 7（Task 14 · 9.4 用户验证需线上部署后外部招募）与顺序 8 的正式公证发布 v0.2.1（依赖顺序 7 + Apple Developer 凭据）。
 
 - [x] **12. Fox `v0.2.0` 多平台正式发布与线上回归测试（规划书 9.1～9.3）**
   - **目标**：完成包含 Phase C 全部特性的 `v0.2.0` 正式发版，并对线上 Web 部署（`https://foxai.app.tc/`）与安装包开展端到端及安全红线回归。
@@ -268,16 +268,16 @@
 - **预估**：3–5 天（含外部协调）　**依赖**：最新版本上线
 - **涉及文件**：`docs/USER_VALIDATION_9.4.md` · `docs/USER_VALIDATION_SAMPLE.md` · `docs/REGRESSION_TEST_REPORT_v0.2.0.md`
 
-### 8. P2 布局打磨与正式签名发布（v0.2.1 候选 · 原 Task 15）
+### 8. P2 布局打磨与正式签名发布（v0.2.1 候选 · 原 Task 15 · 布局部分已完成 2026-12-17）
 - **目标**：解决回归测试中发现的 3 项中低优先级窄屏布局问题，并补齐 macOS 正式公证凭据。
-- **待办清单**：
-  - [ ] 优化 `ChatPanel` 顶栏在出现「导出」「清空」图标后与 `FoxMascot` / 模型胶囊的重叠（`src/components/ChatPanel.tsx`）。
-  - [ ] 优化「工作区侧边栏 + 双栏编辑预览」同时展开时 `MarkdownReader` 顶栏 `编辑中` 与 `工作区` 按钮的微重叠（`src/components/MarkdownReader.tsx`）。
-  - [ ] 改善 `390×844` 移动端窄屏体验（`<768px` 单栏 Tab 切换或宽屏引导横幅，及 `RemoteImageGate` 按钮 `flex-wrap`）。
-  - [ ] （可选）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布正式公证版 macOS 安装包。
-- **验收标准**：3 项布局问题在窄屏截图复核通过；正式版 macOS 安装包 `spctl` 校验通过（或明确记录凭据未配置的降级状态）。
-- **预估**：1 天　**依赖**：顺序 7
-- **涉及文件**：`src/components/ChatPanel.tsx` · `src/components/MarkdownReader.tsx` · `src/components/RemoteImageGate.tsx` · `docs/APPLE_NOTARIZATION.md`
+- **已完成清单（布局部分）**：
+  - [x] `ChatPanel` 顶栏：mascot 槽位改为 `min-w-0 flex-1 overflow-hidden`；`fox-chat-header` 作为 inline-size 容器，窄分栏（≤460px）先折叠模型徽章、再折叠阅读进度与状态文字，彻底消除与「导出 / 清空 / 主题 / 设置」图标的重叠（`src/components/ChatPanel.tsx` · `FoxMascot.tsx` · `src/index.css`）。
+  - [x] `MarkdownReader` 顶栏：标题行独立为 `min-w-0 overflow-hidden`（最近文档下拉菜单仍挂在外部 `relative` 容器，不被裁剪）；`fox-reader-header` 容器查询在窄阅读区隐藏已读徽章 / 文字标签 / 计数并将编辑开关收为图标，右侧操作组允许收缩（`src/components/MarkdownReader.tsx` · `src/index.css`）。
+  - [x] `390×844` 移动端：`<768px` 改为「对话 / 阅读」底部标签单栏切换（默认阅读，工作区侧栏在移动端隐藏），桌面仍按 `splitRatio` 双栏；`RemoteImageGate` 操作按钮 `flex-wrap` + `whitespace-nowrap`，不再单字竖排（`src/App.tsx` · `src/components/RemoteImageGate.tsx`）。
+  - [ ] （可选 / 外部依赖）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布正式公证版 macOS 安装包 — 依赖顺序 7 与用户提供的凭据，本次未改动。
+- **验收结果**：真实 Chromium 窄屏截图复核（1280×800 + 工作区/编辑/55% 分栏、1280×800 + 35% 聊天分栏、390×844）3 项均无重叠、无横向滚动、按钮单行；`npm test` **27/27**、新增 `npm run e2e` **8/8**（3 个布局场景）、`npm run build` 与 `npm run build:budget` 通过（入口 105.4 KB gz / 首屏 271.7 KB gz / 全部 1681.7 KB gz）。
+- **预估**：1 天　**依赖**：顺序 7（仅正式公证部分）
+- **涉及文件**：`src/App.tsx` · `src/components/ChatPanel.tsx` · `src/components/FoxMascot.tsx` · `src/components/MarkdownReader.tsx` · `src/components/RemoteImageGate.tsx` · `src/index.css` · `scripts/e2e-browser.mjs` · `scripts/run-tests.mjs` · `docs/BUNDLE_BUDGET.md` · `docs/APPLE_NOTARIZATION.md`
 
 ### ✅ 9. 控制生产包体积（P2 · 性能 · 原 Task 22 · 已完成 2026-12-17）
 - **目标**：降低首屏加载和后续发布产物的体积增长（改前 `elk-*.js` 1.5 MB / gzip 464 KB，`index-*.js` 904 KB / gzip 272 KB）。
@@ -294,13 +294,13 @@
 ### ✅ 10. 更新文档与验收状态（P2 · 文档 · 原 Task 23 · 已完成 2026-12-17）
 - **目标**：让 README、回归报告和任务清单与当前实现保持一致。
 - **已完成清单**：
-  - [x] 将 README 中「17 项自动化用例」更新为实际数量：**26 项单元 / 契约用例（`npm test`）+ 5 个真实 Chromium 浏览器场景（`npm run e2e`）+ 6 项 Rust 后端测试（`npm run test:rust`）**，并补充 `build:budget` 体积预算校验说明与覆盖范围（IndexedDB 清理 / 外部编辑冲突 / Mermaid 安全 / 公证脱敏 / Bundle 预算 / CI 门禁契约）。
+  - [x] 将 README 中「17 项自动化用例」更新为实际数量：**27 项单元 / 契约用例（`npm test`）+ 8 个真实 Chromium 浏览器场景（`npm run e2e`）+ 6 项 Rust 后端测试（`npm run test:rust`）**（Task 23 完成时为 26 + 5 + 6，Task 15 布局回归后回填为当前数字），并补充 `build:budget` 体积预算校验说明与覆盖范围（IndexedDB 清理 / 外部编辑冲突 / Mermaid 安全 / 公证脱敏 / Bundle 预算 / CI 门禁契约 / 窄屏布局）。
   - [x] 修正「只读沙箱 — 不修改原文档」等已不适用于编辑模式的描述（中英文 README）：改为「**默认只读，慎写原文**」——默认只读沙箱不写源文件并禁用危险 HTML / 脚本；仅用户主动进入编辑模式并保存（或确认 Patch）才写回，写回前检测外部修改并提供覆盖 / 重新载入 / 合并，写入为同目录临时文件 + 原子替换。
   - [x] 同步英文 README（`README_EN.md`）：测试数量与命令、设计原则措辞、文档列表新增 `docs/BUNDLE_BUDGET.md`；中文 README 文档列表同样新增。
-  - [x] 更新 `docs/REGRESSION_TEST_REPORT_v0.2.0.md`：顶部加注回填说明，保留 12-16 原始数字；新增第五节「Phase E 整改后实测基线（2026-12-17 回填）」——自动化基线表（26/26 · 5/5 · 6/6 · 体积预算 · 0 漏洞 · 打包）、问题清单状态表（#1/#2 已修复待重新部署，#3~#5 待 Task 15）、整改完成情况与仍待外部条件项。
+  - [x] 更新 `docs/REGRESSION_TEST_REPORT_v0.2.0.md`：顶部加注回填说明，保留 12-16 原始数字；新增第五节「Phase E 整改后实测基线（2026-12-17 回填）」——自动化基线表（当前 27/27 · 8/8 · 6/6 · 体积预算 · 0 漏洞 · 打包）、问题清单状态表（#1～#5 均已修复、待线上重新部署）、整改完成情况与仍待外部条件项。
   - [~] 完成顺序 7 的用户验证并把结果回填到验收报告 — **未完成（外部依赖）**：需先将含最新整改的代码部署至 `https://foxai.app.tc/` 后招募 5～10 名目标用户开展 9.4 节访谈，属外部协调事项，本地无法代办；已在回归报告 5.3 中明确标注为待外部条件。
-  - [~] 在修复 P2 布局和正式签名后更新顺序 8 的状态 — **未完成（依赖顺序 7 / 需 Apple 凭据）**：顺序 8（原 Task 15）尚未开工，本次未改动其状态；待 Task 14 完成后按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 推进并回填。
-- **验收结果**：`README.md` / `README_EN.md` / `docs/REGRESSION_TEST_REPORT_v0.2.0.md` / `docs/TODO.md` 四份文档与当前实现一致；`npm test` **26/26**、`npm run e2e` 5/5、`cargo test` 6/6 复跑通过。
+  - [~] 在修复 P2 布局和正式签名后更新顺序 8 的状态 — **部分完成**：P2 三项布局已在 Task 15 修复并回填顺序 8 章节；正式签名发布仍依赖顺序 7 与 Apple 凭据，按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 待后续推进。
+- **验收结果**：`README.md` / `README_EN.md` / `docs/REGRESSION_TEST_REPORT_v0.2.0.md` / `docs/TODO.md` 四份文档与当前实现一致；`npm test` **27/27**、`npm run e2e` 8/8、`cargo test` 6/6 复跑通过。
 - **预估**：0.5 天　**依赖**：全部（顺序 7、8 属外部 / 后续依赖，Phase E 范围内可本地完成项全部收口）
 - **涉及文件**：`README.md` · `README_EN.md` · `docs/REGRESSION_TEST_REPORT_v0.2.0.md` · `docs/TODO.md`
 
@@ -314,5 +314,6 @@
 - [x] **交互与安全**：单条 `[换模型重答]`、首次外部域名确认弹窗、导出 Markdown 笔记
 - [x] **Fox 矢量吉祥物**：原生 SVG 渲染、尾巴旋转映射阅读进度、耳朵状态映射、减弱动画模式
 - [x] **桌面化底座**：Tauri 2 配置、CORS-free 原生网络、本地相对图片解析、文件关联与 Finder 参数
-- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（26/26）、`npm run e2e` 浏览器 E2E（5/5）、`cargo test`（6/6）、CI 四门禁（frontend / rust / e2e / tauri-package-check，frontend 含 `npm run build:budget` 体积预算）、`docs/BUNDLE_BUDGET.md` 体积基线、线上回归报告与 9.4 节用户验证工具包
+- [x] **发布与质量体系**：`v0.2.0` 多平台正式发布与线上体验站（`foxai.app.tc`）、`npm test` 自动化测试网（27/27）、`npm run e2e` 浏览器 E2E（8/8）、`cargo test`（6/6）、CI 四门禁（frontend / rust / e2e / tauri-package-check，frontend 含 `npm run build:budget` 体积预算）、`docs/BUNDLE_BUDGET.md` 体积基线、线上回归报告与 9.4 节用户验证工具包
+- [x] **P2 窄屏布局打磨**：ChatPanel / MarkdownReader 顶栏容器查询自适应、`390px` 单栏「对话 / 阅读」切换、远程图片闸门按钮单行，3 个新增浏览器 E2E 场景与 1 个源码契约用例全部通过
 - [x] **Phase E 体检整改收官（2026-12-17）**：P0（工作区回退恢复、Mermaid 安全边界、公证凭据脱敏）→ P1（依赖审计清零、IndexedDB 完整清理、外部编辑冲突保护 + 原子写入、CI 四门禁与浏览器 E2E）→ P2（vendor 拆包与 gzip 体积预算、README / README_EN / 回归报告 / TODO 文档对齐）全部完成；剩余仅 9.4 用户验证与 v0.2.1 P2 布局/正式公证两项外部依赖

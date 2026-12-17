@@ -548,27 +548,32 @@ export const ChatPanel: React.FC = () => {
   const canSendNow = Boolean(draftQuestion.trim() || activeQuote);
 
   return (
-    <div className="flex flex-col h-full bg-[#FBFBFA] dark:bg-[#111113] border-r border-neutral-200 dark:border-neutral-800 select-text transition-colors duration-150">
+    <div className="flex flex-col w-full min-w-0 h-full bg-[#FBFBFA] dark:bg-[#111113] border-r border-neutral-200 dark:border-neutral-800 select-text transition-colors duration-150">
       {/* Top Header */}
       <div
         data-tauri-drag-region
-        className={`h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-4 ${
+        className={`fox-chat-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-4 ${
           isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-3 sm:pl-4'
         } flex items-center justify-between gap-2 bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
       >
-        <FoxMascot
-          earState={foxEarState}
-          scrollProgress={readingProgress}
-          onClick={triggerFocusInput}
-        />
+        {/* Flex-1 + overflow-hidden keeps the mascot/status from bleeding into
+            the action group when the chat pane is narrow (CSS container queries
+            in index.css collapse the model badge / progress text first). */}
+        <div className="flex items-center min-w-0 flex-1 overflow-hidden">
+          <FoxMascot
+            earState={foxEarState}
+            scrollProgress={readingProgress}
+            onClick={triggerFocusInput}
+          />
+        </div>
 
-        <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
+        <div className="fox-chat-actions flex items-center gap-1 sm:gap-1.5 flex-shrink-0 select-none">
           {config && (
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               title={`当前模型：${config.name} (${config.model}) · 点击管理配置 (Cmd+,)`}
-              className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 max-w-[120px] truncate transition-colors"
+              className="fox-chat-model-badge hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 max-w-[120px] truncate transition-colors"
             >
               {config.model}
             </button>

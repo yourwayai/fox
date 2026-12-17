@@ -117,8 +117,8 @@ async function launchBrowser() {
   );
 }
 
-async function newScenarioContext(browser, baseUrl, label) {
-  const context = await browser.newContext({ viewport: VIEWPORT });
+async function newScenarioContext(browser, baseUrl, label, viewport = VIEWPORT) {
+  const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   attachErrorTracking(page, label);
   await page.addInitScript(() => {
@@ -143,6 +143,31 @@ function findFileInputs(page) {
     single: page.locator('input[type="file"][accept=".md,.markdown"]'),
     folder: page.locator('input[type="file"][webkitdirectory]'),
   };
+}
+
+// Layout scenarios need precise pane widths / message state that would be
+// tedious to produce through the UI. Seed the app's real Zustand store from
+// the dev-served module rather than mocking the DOM.
+async function seedStore(page, patch) {
+  await page.evaluate(async (patch) => {
+    const { useAppStore } = await import('/src/store/useAppStore.ts');
+    useAppStore.setState(patch);
+  }, patch);
+  await page.waitForTimeout(350);
+}
+
+function box(page, selector) {
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return {
+      x: r.x, y: r.y, width: r.width, height: r.height, right: r.right,
+      scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+      display: cs.display, text: (el.textContent || '').slice(0, 80),
+    };
+  }, selector);
 }
 
 /// Scenario 1 — Mermaid security ------------------------------------------------
@@ -489,6 +514,158 @@ async function scenarioEditSave(browser, baseUrl) {
   }
 }
 
+/// Scenario 6 — Chat header at a narrow pane (Task 15 / P2 layout #3) ----------
+
+async function scenarioChatHeaderLayout(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'chat-header-layout', { width: 1280, height: 800 }
+  );
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+    await seedStore(page, {
+      splitRatio: 0.35,
+      isWorkspaceOpen: true,
+      workspace: { rootPath: '/vault', totalFiles: 12, nodes: [] },
+      providerConfigs: [
+        { id: 'cfg', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test',
+          model: 'deepseek-chat-long-model-name', contextBudget: 4096 },
+      ],
+      activeConfigId: 'cfg',
+      foxEarState: 'ready',
+      messages: [
+        { id: 'm1', role: 'user', content: 'Question', createdAt: Date.now(), status: 'done' },
+        { id: 'm2', role: 'assistant', content: 'Answer', createdAt: Date.now(), status: 'done' },
+      ],
+    });
+
+    const header = await box(page, '.fox-chat-header');
+    const mascot = await box(page, '[title="点击快速聚焦提问框"]');
+    const status = await box(page, '.fox-mascot-state');
+    const modelBadge = await box(page, '.fox-chat-model-badge');
+    const actions = await page.evaluate(() => {
+      const r = document.querySelector('.fox-chat-header').lastElementChild.getBoundingClientRect();
+      return { left: r.left, right: r.right, width: r.width };
+    });
+
+    assert.ok(header.width < 400, `chat pane should be narrow, got ${header.width}px`);
+    assert.ok(status.display !== 'none' && status.width > 40, 'status badge must stay legible');
+    assert.equal(modelBadge.width, 0, 'long model badge collapses before it can squeeze the mascot');
+    assert.ok(mascot.right <= actions.left + 1, `mascot overlaps actions: ${mascot.right} > ${actions.left}`);
+    assert.ok(status.right <= actions.left + 1, 'status badge must not be covered by the actions');
+    assert.ok(header.scrollWidth <= header.clientWidth + 1, 'chat header must not overflow its pane');
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 7 — Reader header with workspace + edit mode (Task 15 / P2 #4) -----
+
+async function scenarioReaderHeaderLayout(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'reader-header-layout', { width: 1280, height: 800 }
+  );
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-reader-header').waitFor({ timeout: 20_000 });
+    const longName = '一个非常非常长的文档标题用来挤压顶栏.md';
+    await seedStore(page, {
+      splitRatio: 0.55,
+      isWorkspaceOpen: true,
+      workspace: { rootPath: '/vault', totalFiles: 12, nodes: [] },
+      isEditMode: true,
+      activeDocument: {
+        id: 'long-title', name: longName, content: '# Long title\n\nbody\n',
+        contentHash: 'abc', scrollProgress: 0, scrollTop: 0,
+      },
+    });
+
+    const header = await box(page, '.fox-reader-header');
+    const docButton = await box(page, 'button[title="点击切换最近打开的文档"]');
+    const editButton = await box(page, '.fox-reader-header button[title*="编辑"]');
+    const actions = await page.evaluate(() => {
+      const r = document.querySelector('.fox-reader-header').lastElementChild.getBoundingClientRect();
+      return { left: r.left, right: r.right, width: r.width };
+    });
+
+    assert.ok(header.width < 500, `reader pane should be narrow, got ${header.width}px`);
+    assert.ok(header.scrollWidth <= header.clientWidth + 1, 'reader header must not overflow its pane');
+    assert.ok(docButton.width >= 60 && docButton.text.includes('非常'), 'document title must remain visible');
+    assert.ok(editButton.right <= actions.left + 1, 'edit toggle overlaps the right action group');
+    assert.ok(actions.right <= header.right + 1, 'right action group must stay inside the header');
+
+    // The recent-docs menu lives outside the clipped header row: it must
+    // still be able to escape the container instead of being cut off.
+    await page.locator('button[title="点击切换最近打开的文档"]').click();
+    const menu = await box(page, '.doc-dropdown');
+    assert.ok(menu && menu.height > 40, 'recent-docs dropdown must open');
+    assert.ok(menu.right <= 1280, 'dropdown must stay within the viewport');
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 8 — Mobile tab switch + remote image gate wrapping (Task 15 / #5) --
+
+async function scenarioMobileTabLayout(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'mobile-tab-layout', { width: 390, height: 844 }
+  );
+  // react-markdown wraps a standalone image in <p>; the gate card is a <div>.
+  // This known warning is already allowlisted in the remote-image scenario.
+  page.__allowConsoleErrors = [/validateDOMNesting/];
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.markdown-body').first().waitFor({ timeout: 20_000 });
+    const { single } = findFileInputs(page);
+    await single.setInputFiles({
+      name: 'mobile-gate.md', mimeType: 'text/markdown',
+      buffer: Buffer.from(REMOTE_IMAGE_DOC, 'utf-8'),
+    });
+    await page.getByText('外链图片已拦截').waitFor({ timeout: 10_000 });
+
+    const state = () => page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      panes: [...document.querySelectorAll('[data-fox-mobile-pane]')].map((e) => ({
+        name: e.dataset.foxMobilePane,
+        display: getComputedStyle(e).display,
+        width: e.getBoundingClientRect().width,
+      })),
+      buttons: [...document.querySelectorAll('button')]
+        .filter((b) => /加载此图|信任域名|全部放行/.test(b.textContent || ''))
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          return { text: b.textContent.trim(), height: r.height, scrollWidth: b.scrollWidth, clientWidth: b.clientWidth };
+        }),
+      navDisplay: getComputedStyle(document.querySelector('nav[aria-label="移动端视图切换"]')).display,
+    }));
+
+    let s = await state();
+    assert.equal(s.scrollW, 390, 'mobile layout must not scroll horizontally');
+    assert.equal(s.navDisplay, 'flex', 'mobile tab bar must be visible');
+    assert.equal(s.panes.find((p) => p.name === 'reader').display, 'flex', 'reader is the default mobile pane');
+    assert.equal(s.panes.find((p) => p.name === 'chat').display, 'none', 'chat must not squeeze the reader on a phone');
+    assert.ok(s.buttons.length >= 2, 'remote image gate must be rendered');
+    for (const b of s.buttons) {
+      assert.ok(b.height <= 34, `${b.text} wrapped vertically (${b.height}px tall)`);
+      assert.ok(b.scrollWidth <= b.clientWidth + 2, `${b.text} text was clipped`);
+    }
+
+    const tabs = page.locator('nav[aria-label="移动端视图切换"] button');
+    await tabs.nth(0).click();
+    s = await state();
+    assert.equal(s.panes.find((p) => p.name === 'chat').display, 'flex', '对话 tab must show the chat pane');
+    assert.equal(s.panes.find((p) => p.name === 'reader').display, 'none');
+
+    await tabs.nth(1).click();
+    s = await state();
+    assert.equal(s.panes.find((p) => p.name === 'reader').display, 'flex', '阅读 tab must return to the reader');
+    assert.equal(s.panes.find((p) => p.name === 'chat').display, 'none');
+  } finally {
+    await context.close();
+  }
+}
+
 // Runner -----------------------------------------------------------------------
 
 async function main() {
@@ -520,6 +697,9 @@ async function main() {
     ['API key masking: saved key is shown masked and never leaks into the DOM', scenarioApiKeyMasking],
     ['Workspace boundary: folder import keeps only Markdown and drops ignored directories', scenarioWorkspaceBoundary],
     ['Edit save: edit mode saves to session, shows notice, and updates the document', scenarioEditSave],
+    ['Chat header layout: narrow pane keeps mascot/status clear of action icons', scenarioChatHeaderLayout],
+    ['Reader header layout: narrow pane keeps title and edit toggle clear of actions', scenarioReaderHeaderLayout],
+    ['Mobile tab layout: single-pane 对话/阅读 switch and one-line image gate buttons', scenarioMobileTabLayout],
   ];
 
   let passed = 0;

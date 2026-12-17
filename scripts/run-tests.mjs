@@ -1191,6 +1191,9 @@ ${'后续内容 '.repeat(100)}
         'API key masking',
         'Workspace boundary',
         'Edit save',
+        'Chat header layout',
+        'Reader header layout',
+        'Mobile tab layout',
       ]) {
         assert.ok(e2e.includes(scenario), `E2E suite must cover: ${scenario}`);
       }
@@ -1213,6 +1216,47 @@ ${'后续内容 '.repeat(100)}
       // No failing check may be hidden behind continue-on-error / if: always() on the gate steps.
       assert.ok(!/continue-on-error:\s*true/.test(ci), 'CI gates must not use continue-on-error');
       assert.ok(!/if:\s*always\(\)/.test(ci), 'CI gates must not be bypassed with if: always()');
+    });
+
+    // Test 26: P2 layout contracts (Task 15)
+    await test('Layout: narrow-pane headers, mobile tab switch and gate wrapping are wired', () => {
+      const root = process.cwd();
+      const read = (p) => fs.readFileSync(path.join(root, p), 'utf-8');
+      const css = read(path.join('src', 'index.css'));
+      const app = read(path.join('src', 'App.tsx'));
+      const chat = read(path.join('src', 'components', 'ChatPanel.tsx'));
+      const reader = read(path.join('src', 'components', 'MarkdownReader.tsx'));
+      const gate = read(path.join('src', 'components', 'RemoteImageGate.tsx'));
+      const e2e = read(path.join('scripts', 'e2e-browser.mjs'));
+
+      // Container queries key off pane width, not viewport width.
+      assert.ok(css.includes('.fox-chat-header') && css.includes('container-type: inline-size'));
+      assert.ok(css.includes('@container (max-width: 460px)'), 'chat model badge must collapse in narrow panes');
+      assert.ok(css.includes('.fox-reader-header'));
+      assert.ok(css.includes('.fox-reader-action-label'), 'reader action labels must be hideable in narrow panes');
+      assert.ok(css.includes('@media (max-width: 767px)'), 'mobile breakpoint must be defined');
+
+      assert.ok(chat.includes('fox-chat-header') && chat.includes('fox-chat-model-badge'));
+      assert.ok(chat.includes('min-w-0 flex-1 overflow-hidden'), 'mascot slot must not bleed into actions');
+      assert.ok(reader.includes('fox-reader-header') && reader.includes('fox-reader-read-badge'));
+      assert.ok(reader.includes('fox-reader-action-label') && reader.includes('fox-reader-count-badge'));
+      assert.ok(reader.includes('min-w-0 overflow-hidden'), 'title row must be isolated from the dropdown menu');
+      assert.ok(reader.includes('relative min-w-0 flex-1'), 'dropdown wrapper must stay positioned');
+
+      assert.ok(app.includes('data-fox-mobile-pane="chat"') && app.includes('data-fox-mobile-pane="reader"'));
+      assert.ok(app.includes('移动端视图切换') && app.includes("setMobilePane('chat')"));
+      assert.ok(app.includes('md:w-[var(--fox-chat-width)]'), 'desktop split ratio must still drive chat width');
+
+      assert.ok(gate.includes('flex flex-wrap'), 'remote image gate actions must wrap');
+      assert.ok(gate.includes('whitespace-nowrap shrink-0'), 'gate button labels must stay on one line');
+
+      for (const scenario of [
+        'Chat header layout',
+        'Reader header layout',
+        'Mobile tab layout',
+      ]) {
+        assert.ok(e2e.includes(scenario), `E2E suite must cover: ${scenario}`);
+      }
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);

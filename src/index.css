@@ -34,6 +34,59 @@
   }
 }
 
+/* Narrow-pane header adaptation (Task 15 / P2 layout #3 & #4).
+   Container queries key off the *pane* width, not the viewport: the chat pane
+   can be ~350px even on a 1280px screen once the workspace sidebar is open. */
+.fox-chat-header {
+  container-type: inline-size;
+}
+
+@container (max-width: 460px) {
+  .fox-chat-model-badge {
+    display: none !important;
+  }
+}
+
+@container (max-width: 330px) {
+  .fox-mascot-progress {
+    display: none;
+  }
+}
+
+@container (max-width: 270px) {
+  .fox-mascot-state {
+    display: none;
+  }
+}
+
+.fox-reader-header {
+  container-type: inline-size;
+}
+
+@container (max-width: 760px) {
+  .fox-reader-read-badge,
+  .fox-reader-action-label {
+    display: none !important;
+  }
+}
+
+@container (max-width: 560px) {
+  .fox-reader-count-badge {
+    display: none !important;
+  }
+  .fox-reader-edit-label {
+    display: none;
+  }
+}
+
+/* On narrow screens the workspace tree would consume most of the viewport;
+   the reader/chat tab bar in App.tsx replaces it below the md breakpoint. */
+@media (max-width: 767px) {
+  .fox-reader-workspace-btn {
+    display: none;
+  }
+}
+
 /* Prism syntax highlighting theme */
 .token.comment,
 .token.prolog,
