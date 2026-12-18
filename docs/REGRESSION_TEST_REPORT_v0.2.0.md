@@ -69,12 +69,12 @@
 
 以下 5 个问题均由本次线上真实浏览器（`1280×800` 与 `390×844`）交互与截图实测发现：
 
-### 1. [P1 · 视觉可读性] 浅色模式下代码块未高亮 Token 文字极暗（暗底黑字）— ✅ 已修复（待线上重新部署）
+### 1. [P1 · 视觉可读性] 浅色模式下代码块未高亮 Token 文字极暗（暗底黑字）— ✅ 已修复并上线（2026-12-18 复核）
 - **现象**：在浅色模式（Light Mode）下，TypeScript 代码块背景为深色 `#1A1D24`，但未被 Prism 标记 `token` 类的标识符/类型名（如 `id`、`choices`、`delta`、`content`、`stream`、`Uint8Array`）继承了 `.markdown-body` 的深灰文字颜色 `#2D3139`，导致几乎无法辨认（深色模式下正常）。
 - **根因定位**：[CodeBlock.tsx](file:///Users/milong/Google%20Drive/My%20Macbook%20Air/Fox/src/components/CodeBlock.tsx#L87-L94) 中降级分支（第 94 行）带有 `text-neutral-200`，但高亮分支（第 87 行 `<pre className="!bg-transparent !p-0 !m-0">`）缺少 `text-neutral-200`。
 - **修复与验证**：已补充 `text-neutral-200` 并新增自动化断言（Test 18），本地生产预览浅色模式实测可读性恢复正常。
 
-### 2. [P1 · 交互视觉] 划选浮动工具条靠近右边界时按钮文字竖向折行 — ✅ 已修复（待线上重新部署）
+### 2. [P1 · 交互视觉] 划选浮动工具条靠近右边界时按钮文字竖向折行 — ✅ 已修复并上线（2026-12-18 复核）
 - **现象**：选中靠近页面右侧或较宽段落时，浮动工具条中的 `解释`、`类比`、`推导`、`审查`、`加入提问`、`修改建议` 折行成两行（如 `解\n释`、`加入提\n问`）。
 - **根因定位**：[MarkdownReader.tsx](file:///Users/milong/Google%20Drive/My%20Macbook%20Air/Fox/src/components/MarkdownReader.tsx#L1173-L1211)（以及 [ChatPanel.tsx](file:///Users/milong/Google%20Drive/My%20Macbook%20Air/Fox/src/components/ChatPanel.tsx) 二次追问工具条）存在两重原因：按钮缺少 `whitespace-nowrap` 与 `w-max`；且 `.fox-pop-in` 动画覆写了外层 `-translate-x-1/2` 的 `transform`，导致工具条左边缘落于居中位置并在右侧触发 shrink-to-fit 挤压。
 - **修复与验证**：已拆分外层定位容器（`-translate-x-1/2`）与内层 `.fox-pop-in` 动画容器，统一增加 `w-max max-w-[calc(100vw-24px)] overflow-x-auto whitespace-nowrap` 与 `clampFloatingToolbarX` 视口边界钳制；本地预览实测 6 项按钮均保持单行（`24px` 高）且居中无裁切。
@@ -98,7 +98,8 @@
 ## 四、回归结论与下一步建议
 
 - **核心链路与安全红线**：v0.2.0 在核心伴读交互、持久化恢复、外发域名确认、API Key 脱敏、外链图片防信标、脚本/危险协议过滤以及 Release 跨平台构建交付方面 **全部通过验收**。
-- **上线与用户验证建议**：建议先修复上述 **#1（浅色代码块文字对比度）** 与 **#2（划选工具条折行）** 两项直接影响首次阅读观感的 P1 问题并重新部署至 `https://foxai.app.tc/`，再依照《[USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md)》邀请 5～10 名目标用户开展真实阅读验证。
+- **上线与用户验证建议**：建议先修复上述 **#1（浅色代码块文字对比度）** 与 **#2（划选工具条折行）** 两项直接影响首次阅读观感的 P1 问题并重新部署至 `https://foxai.app.tc/`，再依照《[USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md)》邀请 5～10 名目标用户开展真实阅读验证。  
+  > 回填（2026-12-18）：#1～#5 已全部修复，最新构建已部署至 `https://foxai.app.tc/` 并复核通过（见 6.2）；9.4 用户验证暂缓（见 6.4）。
 
 ---
 
@@ -122,8 +123,8 @@
 
 | 编号 | 问题 | 状态 |
 | :---: | :--- | :--- |
-| #1 | 浅色模式代码块未高亮 Token 极暗 | ✅ 已修复（`CodeBlock.tsx` 补 `text-neutral-200`，Test 18 断言），**待重新部署线上** |
-| #2 | 划选浮动工具条靠近右边界竖向折行 | ✅ 已修复（拆分定位/动画层 + `clampFloatingToolbarX` 钳制，Test 18 断言），**待重新部署线上** |
+| #1 | 浅色模式代码块未高亮 Token 极暗 | ✅ 已修复（`CodeBlock.tsx` 补 `text-neutral-200`，Test 18 断言），**已随最新构建上线（2026-12-18 复核）** |
+| #2 | 划选浮动工具条靠近右边界竖向折行 | ✅ 已修复（拆分定位/动画层 + `clampFloatingToolbarX` 钳制，Test 18 断言），**已随最新构建上线（2026-12-18 复核）** |
 | #3 | 对话生成记录后 `ChatPanel` 顶栏重叠 | ✅ 已修复（容器查询：窄分栏先折叠模型徽章 / 阅读进度；mascot 槽位 `min-w-0 flex-1 overflow-hidden`，状态文字不再被操作图标覆盖，E2E 断言零重叠） |
 | #4 | 工作区侧边栏 + 双栏编辑同时展开时 `MarkdownReader` 顶栏徽章重叠 | ✅ 已修复（标题行独立 `min-w-0 overflow-hidden`、下拉菜单仍可逸出；窄阅读区隐藏已读徽章 / 文字标签 / 计数，编辑开关收成图标，E2E 断言标题可见且操作组不越界） |
 | #5 | `390×844` 移动端左右强制分栏拥挤 | ✅ 已修复（`<768px` 改为「对话 / 阅读」底部标签单栏切换；`RemoteImageGate` 按钮 `flex-wrap` + `whitespace-nowrap`，E2E 断言 390px 无横向滚动、按钮单行且切换正常） |
@@ -139,7 +140,7 @@
 - ✅ README / README_EN / 本报告 / `docs/TODO.md` 与当前实现对齐（Task 23）
 - ✅ P2 三项窄屏布局问题已修复并通过真实 Chromium 回归（Task 15 的布局部分，2026-12-17）
 - ✅ `v0.2.1` 已发布（2026-12-18，tag `v0.2.1` → 提交 `8a46115`）：Release 流水线三平台构建成功并发布 6 个安装产物；因仓库未配置 Apple Secrets，按降级策略输出未签名产物并附 `xattr` 提示
-- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）**已决定暂缓**（2026-12-18，现阶段优先打磨工具），待后续启动时再按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 招募 5～10 名真实用户（线上测试入口 `https://demo.fox-app.loc.cc/` 已运行最新构建）；`v0.2.1` 的 macOS 正式公证版需在 GitHub Secrets 配置 Apple Developer 凭据（见第六节）。
+- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）**已决定暂缓**（2026-12-18，现阶段优先打磨工具），待后续启动时再按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 招募 5～10 名真实用户（`https://foxai.app.tc/` 与 `https://demo.fox-app.loc.cc/` 均已运行最新构建，见 6.2）；`v0.2.1` 的 macOS 正式公证版需在 GitHub Secrets 配置 Apple Developer 凭据（见第六节）。
 
 ---
 
@@ -155,18 +156,17 @@
   - `Fox_aarch64.app.tar.gz`（10.70 MB）· `Fox_x64.app.tar.gz`（10.87 MB）
 - **签名状态**：仓库 Actions Secrets 为空、本机亦无 Developer ID 身份，按流水线降级策略发布未签名产物并在 Release 说明中附 `xattr -cr /Applications/Fox.app` 提示（与 `v0.2.0` 一致）。正式公证版仍需按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 配置 Apple 凭据后重新发版。
 
-### 6.2 线上站点 `https://foxai.app.tc/` 部署核对
+### 6.2 线上站点 `https://foxai.app.tc/` 部署核对（2026-12-18 重新部署后复核）
 
 | 检查项 | 结果 |
 | :--- | :--- |
 | 可用性 | HTTP 200（CloudFront + AWS Amplify：`x-amplify-cache: Miss`、HSTS / `nosniff` 头正常） |
-| 线上入口构建 | `assets/index-Weh8C1lO.js`（377,883 bytes），vendor 拆包 hash 与本地一致（`vendor-katex-C4rb78br.js` / `vendor-markdown-DbkTYI8m.js` / `vendor-prism-C259BPV0.js` / `vendor-dompurify-OCMfzXPk.js`），说明已包含 Task 22 的 vendor 拆包 |
-| 是否包含 Task 15 布局修复 | ❌ 否 — 线上入口中 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记均为 0 处，落后本地 `main`（`index-CBiCZSz2.js`）一个前端提交 |
-| 部署权限 | 本机可用 AWS 账号（`357568621058`）下 Amplify App 为空、无 CloudFront 分发、无 fox 相关 S3 桶；仓库也无 Web 部署 workflow，无法代为部署 |
+| 当前线上入口构建 | `assets/index-CBiCZSz2.js`（380,321 bytes，**与本地 `dist/` 字节一致**）；CSS `assets/index-BNJfyPq0.css`；vendor 拆包 `vendor-katex-C4rb78br.js` / `vendor-markdown-DbkTYI8m.js` / `vendor-prism-C259BPV0.js` / `vendor-dompurify-OCMfzXPk.js` |
+| 是否包含 Task 15 布局修复 | ✅ 是 — 线上入口含 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记及 `0.2.1` 版本号 |
+| 真实浏览器复核 | 1280×800 与 390×844 加载 `https://foxai.app.tc/`：标题正常、`fox-chat-header` / `fox-reader-header` / `data-fox-mobile-pane` 均存在、`scrollWidth === innerWidth`（无横向滚动）、0 `pageerror` / 0 `console.error` |
+| 部署历史 | 2026-12-18 重新部署前为旧构建 `index-Weh8C1lO.js`（缺 Task 15 标记）；重新部署后已与本地 `main` 构建对齐 |
 
-> **结论**：需站点管理员将最新 `dist/`（`npm run build` 产物，已通过 `build:budget`）重新部署至 AWS Amplify（或配置仓库自动构建），线上才会包含 #1～#5 的全部修复。
->
-> **补充核对（2026-12-18）**：在线演示站 `https://demo.fox-app.loc.cc/`（nginx，入口 `assets/index-Bvx9Yr-W.js`）已包含 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记与 `0.2.1` 版本号，即已运行最新构建，可作为后续 9.4 验证的 Web 测试入口。
+> **结论**：`https://foxai.app.tc/` 已部署最新 `dist/`，包含 #1～#5 全部修复，可作为在线体验入口；在线演示站 `https://demo.fox-app.loc.cc/`（nginx，入口 `assets/index-Bvx9Yr-W.js`）同样已含 Task 15 标记与 `0.2.1` 版本号，两个入口均可用于后续 9.4 验证。
 
 ### 6.3 验证材料内部预演（非外部用户数据）
 
@@ -183,6 +183,6 @@
 
 ### 6.4 仍待外部条件
 
-- **Task 14（9.4 用户验证访谈）— 暂缓（2026-12-18 决定）**：现阶段优先打磨工具，暂不开展外部招募与访谈；后续启动时使用已运行最新构建的 `https://demo.fox-app.loc.cc/`（或由站点管理员将最新 `dist/` 部署至 `https://foxai.app.tc/`），按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 完成 5 项任务卡与 6 维问卷并回填汇总评分表（本报告未代填任何虚构用户数据）。
+- **Task 14（9.4 用户验证访谈）— 暂缓（2026-12-18 决定）**：现阶段优先打磨工具，暂不开展外部招募与访谈；后续启动时使用已运行最新构建的 `https://foxai.app.tc/` 或 `https://demo.fox-app.loc.cc/`，按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 完成 5 项任务卡与 6 维问卷并回填汇总评分表（本报告未代填任何虚构用户数据）。
 - **macOS 正式公证发布**：在 GitHub Repository Secrets 配置 `APPLE_CERTIFICATE` / `APPLE_API_KEY` 等凭据后重新发版。
 

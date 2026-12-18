@@ -139,7 +139,7 @@
 根据同期完成的《[REGRESSION_TEST_REPORT_v0.2.0.md](REGRESSION_TEST_REPORT_v0.2.0.md)》线上回归与后续整改结果：
 - **已验证就绪**：核心伴读流程、API Key 掩码、首次外发域名安全确认、外链图片防信标闸门、脚本拦截与持久化恢复均在线上通过验证。
 - **原建议验证前热修已全部完成**：浅色模式代码块文字对比度（#1）、划选工具条折行（#2）两项 P1 问题，以及 `ChatPanel` / `MarkdownReader` 顶栏重叠、`390×844` 移动端分栏（#3～#5）三项 P2 布局问题均已修复，并由 `npm test`（27/27）与真实 Chromium `npm run e2e`（8/8）回归通过。
-- **线上测试入口已就绪**：`https://demo.fox-app.loc.cc/` 已运行 v0.2.1 最新构建（入口 `assets/index-Bvx9Yr-W.js`，含 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记，即包含 Task 15 布局修复）；`https://foxai.app.tc/` 仍为旧构建，后续如需使用该域名需站点管理员在 AWS Amplify 重新部署最新 `dist/`。
+- **线上测试入口已就绪**：`https://foxai.app.tc/` 已于 2026-12-18 重新部署最新构建（入口 `assets/index-CBiCZSz2.js`，与本地 `dist/` 字节一致，含 Task 15 布局修复标记，浏览器复核 0 错误）；`https://demo.fox-app.loc.cc/`（入口 `assets/index-Bvx9Yr-W.js`）同样已运行含 Task 15 标记的 v0.2.1 构建。两个入口均可使用。
 - **当前状态**：外部用户验证 **暂缓**，待工具打磨阶段结束后再启动招募与访谈。
 
 ### 5.3 验证材料内部预演记录（2026-12-18，非外部用户数据）
