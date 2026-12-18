@@ -112,7 +112,7 @@
 | :--- | :--- | :---: | :--- |
 | 单元 / 契约测试 | `npm test` | ✅ 通过 | **27 passed, 0 failed**（原 17 项 + Test 19~25：Mermaid 安全、公证脱敏、IndexedDB 清理、外部编辑冲突、CI 门禁、Bundle 预算 + Test 26：P2 布局契约） |
 | 浏览器 E2E | `npm run e2e`（Playwright + 真实 Chromium） | ✅ 通过 | **8 passed, 0 failed**：Mermaid 安全、外链图片拦截、API Key 脱敏、工作区边界、编辑保存、窄分栏 Chat 顶栏、窄阅读区 Reader 顶栏、移动端单栏切换与图片闸门按钮 |
-| Rust 后端测试 | `cargo test` | ✅ 通过 | **6 passed, 0 failed**（原 2 项 + 外部编辑冲突检测、原子写入、失败不留临时文件、中断写入四项） |
+| Rust 后端测试 | `cargo test` | ✅ 通过 | **6 passed, 0 failed**（原 2 项 + 外部编辑冲突检测、原子写入、失败不留临时文件、中断写入四项；`test_keychain_lifecycle` 在无可用系统凭据库的环境自动跳过，如 Ubuntu CI 的 mock 后端，设置 `FOX_REQUIRE_KEYCHAIN_TEST=1` 可强制严格校验） |
 | Rust 静态检查 | `cargo fmt --check` · `cargo clippy --all-targets -- -D warnings` | ✅ 通过 | 0 差异 / 0 告警 |
 | 前端构建与体积预算 | `npm run build` · `npm run build:budget` | ✅ 通过 | 入口 `index` 105.4 KB gz（原 272 KB gz）· 首屏 JS 271.7 KB gz · 全部 JS 1681.7 KB gz，全部在 `docs/BUNDLE_BUDGET.md` 预算内 |
 | 依赖审计 | `npm audit --omit=dev --audit-level=high` | ✅ 通过 | **0 漏洞**（原 1 high DOMPurify + 4 low KaTeX 全部清零） |

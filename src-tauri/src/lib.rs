@@ -497,8 +497,19 @@ pub fn run() {
 mod tests {
   use super::*;
 
+  /// Force the keychain test to fail instead of skipping when the OS credential
+  /// store is unavailable. Set `FOX_REQUIRE_KEYCHAIN_TEST=1` on a local macOS /
+  /// Windows machine to verify the real Keychain / Credential Manager path.
+  fn keychain_test_required() -> bool {
+    matches!(
+      std::env::var("FOX_REQUIRE_KEYCHAIN_TEST").as_deref(),
+      Ok("1") | Ok("true")
+    )
+  }
+
   #[test]
   fn test_keychain_lifecycle() {
+    let required = keychain_test_required();
     let service = "ai.yourway.fox.test".to_string();
     let key = format!(
       "unit_test_key_{}",
@@ -512,12 +523,30 @@ mod tests {
     // Clean up first
     let _ = delete_credential(service.clone(), key.clone());
 
-    // Save
+    // Save. Headless sessions or sandboxes can deny Keychain access, and the
+    // keyring crate falls back to a no-op mock store on Linux builds without a
+    // platform store feature (e.g. ubuntu CI), so skip when unavailable unless
+    // strict mode is requested.
     let save_res = save_credential(service.clone(), key.clone(), val.clone());
-    assert!(save_res.is_ok(), "save_credential failed: {:?}", save_res);
+    if let Err(err) = &save_res {
+      if required {
+        panic!("save_credential failed: {:?}", save_res);
+      }
+      eprintln!("skipping test_keychain_lifecycle: OS credential store unavailable ({err})");
+      return;
+    }
 
     // Get
     let get_res = get_credential(service.clone(), key.clone());
+    if matches!(get_res, Ok(None)) {
+      // The fallback mock store accepts writes but never returns them.
+      let _ = delete_credential(service.clone(), key.clone());
+      if required {
+        panic!("get_credential returned None after save: {:?}", get_res);
+      }
+      eprintln!("skipping test_keychain_lifecycle: no functional OS credential store in this environment");
+      return;
+    }
     assert_eq!(get_res, Ok(Some(val.clone())));
 
     // Delete

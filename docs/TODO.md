@@ -12,7 +12,7 @@
 | **Phase D** | 发布验收、线上回归与用户验证（Task 12 ~ 15） | 2 / 4 | **50%** | 🚧 **进行中（P1/P2 布局均已修复，待 9.4 访谈与正式签名发布）** |
 | **Phase E** | 体检整改与质量门禁（Task 16 ~ 23） | 8 / 8 | **100%** | ✅ **已全部完成（P0 安全整改 + Task 18/19/20/21/22/23 已完成；Phase D 的顺序 7/8 仍需外部条件）** |
 
-> **基线实测（2026-12-17，Task 15 布局修复后）**：`npm test` 27/27 通过（含 Bundle budget 单测 + CI 门禁契约 + P2 布局契约）· `npm run e2e` 8/8 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存 / 窄分栏 Chat 顶栏 / 窄阅读区 Reader 顶栏 / 移动端单栏切换）· `cargo test` 6/6 通过 · `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（入口 `index` 105.4 KB gz / 首屏 JS 271.7 KB gz / 全部 JS 1681.7 KB gz，CI 内 `npm run build:budget` 通过）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
+> **基线实测（2026-12-18 复测，Task 15 布局修复后）**：`npm test` 27/27 通过（含 Bundle budget 单测 + CI 门禁契约 + P2 布局契约）· `npm run e2e` 8/8 通过（Playwright + 真实 Chromium：Mermaid 安全 / 外链图片拦截 / API Key 脱敏 / 工作区边界 / 编辑保存 / 窄分栏 Chat 顶栏 / 窄阅读区 Reader 顶栏 / 移动端单栏切换）· `cargo test` 6/6 通过（`test_keychain_lifecycle` 在无可用系统凭据库的环境自动跳过，如 Ubuntu CI 的 mock 后端；设置 `FOX_REQUIRE_KEYCHAIN_TEST=1` 可强制严格校验）· `cargo fmt --check` 0 差异 · `cargo clippy --all-targets -- -D warnings` 0 告警 · `npm run build` 成功（入口 `index` 105.4 KB gz / 首屏 JS 271.7 KB gz / 全部 JS 1681.7 KB gz，CI 内 `npm run build:budget` 通过）· `npm audit --omit=dev` **0 漏洞** · 本地 `npm run tauri build` 打包验证通过（跳过重复前端构建，`.app` + `.dmg` 产物存在）。
 
 ---
 
