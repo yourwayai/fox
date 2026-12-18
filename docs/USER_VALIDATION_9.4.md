@@ -1,7 +1,7 @@
 # Fox 规划书 9.4 节「用户验证」执行方案与访谈反馈包
 
 > **依据**：《[Fox_Markdown_AI_伴读工具项目规划书.md](Fox_Markdown_AI_伴读工具项目规划书.md)》第 9.4 节  
-> **测试版本**：Fox v0.2.0（在线体验：[https://foxai.app.tc/](https://foxai.app.tc/) · 桌面安装包：[GitHub Release v0.2.0](https://github.com/yourwayai/fox/releases/tag/v0.2.0)）  
+> **测试版本**：Fox v0.2.1（在线体验：[https://foxai.app.tc/](https://foxai.app.tc/) · 桌面安装包：[GitHub Release v0.2.1](https://github.com/yourwayai/fox/releases/tag/v0.2.1)）  
 > **数据原则**：严格遵循规划书隐私原则——**零隐式遥测、零行为埋点**，全部结果仅通过现场/远程观察记录、结构化访谈及用户自愿填写反馈收集。
 
 ---
@@ -26,7 +26,7 @@
 | C | **知识工作者**（阅读研究资料、总结与追问） | 1～2 名 | Web 端（`https://foxai.app.tc/`） |
 | D | **已有 AI API / 本地模型用户**（注重成本与数据隐私） | 1～2 名 | 桌面端（验证 Keychain 托管或本地 Ollama 免 Key 接入） |
 
-> **macOS 桌面端测试提醒**：当前 `v0.2.0` 尚未配置 Apple Developer 公证签名，若受测者下载 `Fox_0.2.0_aarch64.dmg` / `Fox_0.2.0_x64.dmg` 遇到“无法验证开发者”或“已损坏”提示，需提前告知其在安装后执行 `xattr -cr /Applications/Fox.app`，或直接使用免安装的线上体验地址 [https://foxai.app.tc/](https://foxai.app.tc/)。
+> **macOS 桌面端测试提醒**：当前 `v0.2.1` 尚未配置 Apple Developer 公证签名，若受测者下载 `Fox_0.2.1_aarch64.dmg` / `Fox_0.2.1_x64.dmg` 遇到“无法验证开发者”或“已损坏”提示，需提前告知其在安装后执行 `xattr -cr /Applications/Fox.app`，或直接使用免安装的线上体验地址 [https://foxai.app.tc/](https://foxai.app.tc/)。
 
 ---
 
@@ -70,7 +70,7 @@
   - 追问“AI 回答里的陌生词汇”时，是否发现 AI 气泡内也可以二次划词？
   - 询问用户对左上角 Fox 的感知：有没有注意到耳朵随状态变化、尾巴随阅读进度变化？觉得“有帮助/可爱”“无感”还是“分散注意力”？是否知道“减少动画”选项？
 
-#### Task 5（v0.2.0 进阶探索，可选）：工作区与轻量修改（评估 Phase C 体验）
+#### Task 5（v0.2.1 进阶探索，可选）：工作区与轻量修改（评估 Phase C 体验）
 - **任务指令**：“如果你有一个放满 Markdown 笔记的文件夹，试试用 Fox 打开它；或者针对某一段不太准确的说明，让 Fox 给出‘修改建议’并看看对比结果。”
 - **观察要点**：
   - `工作区` 侧边栏切换文档时，每篇文档独立会话和阅读位置恢复是否符合预期？
@@ -134,7 +134,8 @@
 | 5. Fox 动效不造成持续干扰 | 认为“干扰”比例 ≤ 10% | | | | | | | |
 | 6. 愿意下次阅读继续使用 | ≥ 70% 选择“一定/可能会用” | | | | | | | |
 
-### 5.2 开展外部用户验证前的准备状态检查
-根据同期完成的《[REGRESSION_TEST_REPORT_v0.2.0.md](REGRESSION_TEST_REPORT_v0.2.0.md)》线上回归结果：
+### 5.2 开展外部用户验证前的准备状态检查（2026-12-18 更新）
+根据同期完成的《[REGRESSION_TEST_REPORT_v0.2.0.md](REGRESSION_TEST_REPORT_v0.2.0.md)》线上回归与后续整改结果：
 - **已验证就绪**：核心伴读流程、API Key 掩码、首次外发域名安全确认、外链图片防信标闸门、脚本拦截与持久化恢复均在线上通过验证。
-- **建议验证前热修（Hotfix）**：线上回归发现的 **浅色模式代码块未高亮文字极暗（[CodeBlock.tsx](file:///Users/milong/Google%20Drive/My%20Macbook%20Air/Fox/src/components/CodeBlock.tsx#L87)）** 与 **划选工具条靠近右边缘时文字竖向折行（[MarkdownReader.tsx](file:///Users/milong/Google%20Drive/My%20Macbook%20Air/Fox/src/components/MarkdownReader.tsx#L1173-L1211)）** 会直接影响 Task 2 的首因观感，建议优先修复并重新部署至 `https://foxai.app.tc/` 后再正式邀请 5～10 名外部用户开展测试。
+- **原建议验证前热修已全部完成**：浅色模式代码块文字对比度（#1）、划选工具条折行（#2）两项 P1 问题，以及 `ChatPanel` / `MarkdownReader` 顶栏重叠、`390×844` 移动端分栏（#3～#5）三项 P2 布局问题均已修复，并由 `npm test`（27/27）与真实 Chromium `npm run e2e`（8/8）回归通过。
+- **线上站点待重新部署**：核对 `https://foxai.app.tc/` 当前线上入口构建仍为旧版本（缺少 Task 15 的布局修复与移动端单栏切换），邀请外部用户前需由站点管理员将最新 `dist/` 重新部署至 AWS Amplify（详见回归报告第六节）。
