@@ -241,3 +241,24 @@
   - `scripts/run-tests.mjs` Test 26 新增契约断言：`RemoteImageGate.tsx` 不得再出现 `<div` / `<p` 标签，且 E2E 脚本不得再包含 `/validateDOMNesting/` 白名单。
   - `scripts/e2e-live-model.mjs` 同步移除该白名单。
 - **验证**：`npm test` 27/27 通过；`npm run e2e` 8/8 通过（无任何 `validateDOMNesting` 告警，白名单已移除）；`npx tsc -b` 0 错误。
+
+---
+
+## 九、对齐规划书的小改（2026-12-18）
+
+对照规划书 §4.3 / §4.4 / §4.5 / §7.2.7 / §9.2 完成 5 项增量改进，不改变既有配置格式与交互路径：
+
+| # | 规划书条目 | 实现 | 涉及文件 |
+| :---: | :--- | :--- | :--- |
+| 1 | §4.5 按预算裁剪历史对话并标记范围变化 | `assemblePromptPreview` 先计算当前轮（系统指令 + 本次提问/文档）占用，再把剩余预算分配给历史；从最新消息向前保留连续历史，超预算时丢弃最早消息并清理孤立的助手回答（不单独发送没有对应提问的旧回答）。新增 `historyTotalCount` / `historyTrimmedCount` / `historyTrimmed`，`historyCount` 改为实际发送条数。预览面板显示“已省略最早的 N 条历史对话…”，用户消息气泡下方标注“历史已按预算裁剪…”。 | `src/services/aiService.ts`、`src/components/PromptPreviewModal.tsx`、`src/components/ChatPanel.tsx`、`src/store/useAppStore.ts`、`src/types/index.ts` |
+| 2 | §4.3 流式响应、请求取消、超时与异常提示 | `streamChat` 增加连接超时（`REQUEST_TIMEOUT_MS` 30s）与流式空闲超时（`STREAM_IDLE_TIMEOUT_MS` 60s，每收到数据重置）；超时触发 `AbortController` 并给出“请求超时 / 响应超时”提示，空闲超时保留已生成内容。手动停止与超时区分：停止走 `onFinish('stopped')`。`testConnection` 增加 15s 超时。 | `src/services/aiService.ts`、`src/store/useAppStore.ts` |
+| 3 | §4.4 区分鉴权错误、模型不存在、限流、接口不兼容、网络异常 | 新增 `classifyHttpError` 与 OpenAI 错误对象分类：401/403 鉴权失败、404 与 400/422 的模型不存在、429 限流、HTML 错误页 / 缺少 `choices` / 非 OpenAI SSE（如 Anthropic 原生协议）/ 非流式 JSON 缺少 `choices` 统一归为“接口不兼容”，网络失败归为“网络异常”。对忽略 `stream: true` 而返回完整 JSON 的代理做兼容展示。SSE 解析兼容 `data:` 后无空格写法，并处理流内 `error` 事件。 | `src/services/aiService.ts` |
+| 4 | §4.3 远程服务要求 HTTPS；测试连接费用提示 | 新增 `AIService.validateBaseUrl`（仅 `localhost` / `127.0.0.1` / `::1` 允许 `http://`，其余必须 `https://`），设置面板保存与测试连接均内联报错（不再使用阻塞式 `alert`）；`streamChat` / `testConnection` 在发起请求前再次校验。测试连接按钮下方显示“测试连接会发送一条短消息，可能产生少量费用”。域名确认复用 `isLocalHostname`（修正 `[::1]` 判断）。 | `src/services/aiService.ts`、`src/components/SettingsModal.tsx`、`src/store/useAppStore.ts` |
+| 5 | §9.2 流式中断后保留已有内容并标记未完成；§7.2.7 停止后服务端可能仍计费 | 停止生成时保留已生成内容并写入 `incomplete: true`；回答气泡显示“回答未完成（已手动停止）”、提示“模型服务端可能仍在继续生成并计费”并提供“重新生成回答”。`onFinish` 区分 `stopped` 与正常完成，空内容回退文案分别为“（已手动停止回答）”与“（未返回内容）”。 | `src/types/index.ts`、`src/store/useAppStore.ts`、`src/components/ChatPanel.tsx` |
+
+### 9.1 验证结果
+
+- `npm test`：**28 / 28 通过**（新增 Test 27，覆盖 HTTPS 校验、历史裁剪与孤立回答清理、错误分类、连接/空闲超时、手动停止、`testConnection` 超时与 HTML 识别、store `stopGeneration` 标记未完成，以及 UI/脚本契约）。
+- `npm run e2e`：**9 / 9 通过**（新增第 9 个场景 `Spec alignment`：验证设置面板费用提示、远程 `http://` 内联拒绝且不弹 `alert`、本机 `http://localhost` 可保存、历史裁剪提示与预览面板提示、停止回答未完成标记与计费提示）。
+- `npx tsc -b`：0 错误；`npm run build` + `npm run build:budget`：通过（首屏 274.6 KB gz / 总计 1684.6 KB gz）。
+- `scripts/e2e-live-model.mjs`：停止生成步骤新增 `incomplete` 标记与界面提示断言，配置步骤新增费用提示断言，测试连接结果匹配补充超时 / 接口不兼容文案（该脚本需真实密钥，本次未运行）。

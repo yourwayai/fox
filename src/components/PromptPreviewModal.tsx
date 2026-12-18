@@ -189,6 +189,18 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             )}
           </div>
 
+          {/* History trimming notice (Planning Sec 4.5) */}
+          {previewInfo.historyTrimmed && (
+            <div className="p-2.5 bg-amber-50 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 flex items-start gap-1.5 select-none">
+              <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+              <span className="leading-relaxed">
+                {previewInfo.historyCount > 0
+                  ? `为适配上下文预算，已省略最早的 ${previewInfo.historyTrimmedCount} 条历史对话（共 ${previewInfo.historyTotalCount} 条，本次仅发送最近 ${previewInfo.historyCount} 条）。`
+                  : `为适配上下文预算，已省略全部 ${previewInfo.historyTotalCount} 条历史对话，本次仅发送当前问题。`}
+              </span>
+            </div>
+          )}
+
           {/* Metadata banner with transparent scope badge */}
           <div className="flex flex-wrap items-center gap-2.5 p-2.5 bg-neutral-50 dark:bg-neutral-800/60 rounded-xl border border-neutral-200/70 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 select-none">
             <div className="flex items-center gap-1.5 truncate max-w-[200px]">
@@ -205,7 +217,12 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             <div className="w-[1px] h-3 bg-neutral-300 dark:bg-neutral-700" />
             <div className="flex items-center gap-1.5 flex-shrink-0">
               <Layers className="w-3.5 h-3.5 text-neutral-400" />
-              <span>历史: {previewInfo.historyCount} 条</span>
+              <span>
+                历史: {previewInfo.historyCount} 条
+                {previewInfo.historyTrimmed
+                  ? `（已省略 ${previewInfo.historyTrimmedCount} / 共 ${previewInfo.historyTotalCount} 条）`
+                  : ''}
+              </span>
             </div>
           </div>
 

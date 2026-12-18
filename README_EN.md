@@ -117,7 +117,7 @@ npm run bundle:dmg     # package production macOS .dmg installer
 npm run notarize:macos # sign & notarize macOS app/DMG via xcrun notarytool
 ```
 
-**Tests** — 27 unit/contract cases (`npm test`), 8 real-Chromium browser scenarios (`npm run e2e`), and 6 Rust backend tests (`npm run test:rust`) covering TOC parsing, doc IDs, viewport extraction, storage adapters (including real IndexedDB writes and delete cleanup), shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, external-edit conflict protection and atomic writes, Mermaid SVG sanitization, notarization credential redaction, bundle size budget, CI gate contracts, and narrow-pane / 390px mobile layout regressions:
+**Tests** — 28 unit/contract cases (`npm test`), 9 real-Chromium browser scenarios (`npm run e2e`), and 6 Rust backend tests (`npm run test:rust`) covering TOC parsing, doc IDs, viewport extraction, storage adapters (including real IndexedDB writes and delete cleanup), shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, external-edit conflict protection and atomic writes, Mermaid SVG sanitization, notarization credential redaction, bundle size budget, CI gate contracts, budget-trimmed history, request timeouts / error classification / HTTPS validation, and narrow-pane / 390px mobile layout regressions:
 
 ```bash
 npm test             # unit / contract cases

@@ -126,6 +126,7 @@ async function snapshot(page) {
         errorMessage: m.errorMessage || null,
         modelName: m.modelName || null,
         quoteText: m.quote ? m.quote.text : null,
+        incomplete: Boolean(m.incomplete),
       })),
       doc: s.activeDocument
         ? { id: s.activeDocument.id, name: s.activeDocument.name, content: s.activeDocument.content }
@@ -174,7 +175,10 @@ async function fillProviderForm(page, { name, baseUrl, model, apiKey, testConnec
   let testText = null;
   if (testConnection) {
     await page.getByRole('button', { name: '测试连接' }).click();
-    await page.getByText(/连接成功|HTTP \d+|网络异常/).first().waitFor({ timeout: 90_000 });
+    await page
+      .getByText(/连接成功|HTTP \d+|网络异常|请求超时|接口不兼容|配置无效/)
+      .first()
+      .waitFor({ timeout: 90_000 });
     testText = await page.locator('body').innerText();
   }
   await page.getByRole('button', { name: '保存并使用' }).click();
@@ -297,6 +301,7 @@ async function main() {
     await step('配置 AI 服务：填写 Base URL / 模型 / Key，测试连接成功并保存', async () => {
       await page.locator('button[title="配置 AI 服务"]').click();
       await page.getByText('Fox 偏好设置').waitFor({ timeout: 10_000 });
+      await page.getByText('测试连接会发送一条短消息，可能产生少量费用').waitFor({ timeout: 5000 });
       await page.getByRole('button', { name: '新建配置' }).click();
       await page.waitForTimeout(150);
       const testText = await fillProviderForm(page, {
@@ -308,7 +313,7 @@ async function main() {
       });
       assert.ok(
         testText && (testText.includes('连接成功') || testText.includes('服务正常')),
-        `test connection did not succeed: ${(testText || '').match(/HTTP \d+[^\n]*|网络异常[^\n]*|连接成功[^\n]*/)?.[0] || 'no result text'}`
+        `test connection did not succeed: ${(testText || '').match(/HTTP \d+[^\n]*|网络异常[^\n]*|请求超时[^\n]*|接口不兼容[^\n]*|连接成功[^\n]*/)?.[0] || 'no result text'}`
       );
 
       const snap = await snapshot(page);
@@ -461,14 +466,17 @@ async function main() {
       const last = afterStop.messages[afterStop.messages.length - 1];
       const partialLen = last.content.length;
       assert.ok(partialLen >= 12, `partial content lost: ${partialLen}`);
+      assert.equal(last.incomplete, true, 'stopped answer must be marked incomplete');
       assert.notEqual(afterStop.foxEarState, 'generating');
+      await page.getByText('回答未完成（已手动停止）').waitFor({ timeout: 5000 });
       await page.waitForTimeout(1200);
       const later = await snapshot(page);
       const laterLast = later.messages[later.messages.length - 1];
       assert.equal(laterLast.content.length, partialLen, 'content kept growing after stop');
       assert.ok(laterLast.content !== '（未返回内容）', 'stop produced empty fallback');
+      assert.equal(laterLast.incomplete, true, 'incomplete marker must survive re-render');
       await shot('04-stopped-generation');
-      return `stopped at ${partialLen} chars · no further growth`;
+      return `stopped at ${partialLen} chars · marked incomplete · no further growth`;
     });
 
     // 7. Regenerate with another model ---------------------------------------------

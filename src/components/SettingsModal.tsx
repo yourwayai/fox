@@ -141,6 +141,7 @@ export const SettingsModal: React.FC = () => {
   const [isEditingKey, setIsEditingKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isKeychainSupportedState, setIsKeychainSupportedState] = useState(false);
 
   useEffect(() => {
@@ -238,9 +239,20 @@ export const SettingsModal: React.FC = () => {
       setIsEditingKey(false);
     }
     setTestResult(null);
+    setFormError(null);
   };
 
   const handleTest = async () => {
+    if (!currentConfig.model.trim()) {
+      setFormError('请填写模型名称后再测试连接');
+      return;
+    }
+    const urlCheck = AIService.validateBaseUrl(currentConfig.baseUrl);
+    if (!urlCheck.valid) {
+      setFormError(urlCheck.message || 'Base URL 无效');
+      return;
+    }
+    setFormError(null);
     setTesting(true);
     setTestResult(null);
     const result = await AIService.testConnection(currentConfig);
@@ -250,9 +262,15 @@ export const SettingsModal: React.FC = () => {
 
   const handleSave = () => {
     if (!currentConfig.baseUrl.trim() || !currentConfig.model.trim()) {
-      alert('请填写完整的 Base URL 和模型名称');
+      setFormError('请填写完整的 Base URL 和模型名称');
       return;
     }
+    const urlCheck = AIService.validateBaseUrl(currentConfig.baseUrl);
+    if (!urlCheck.valid) {
+      setFormError(urlCheck.message || 'Base URL 无效');
+      return;
+    }
+    setFormError(null);
 
     const existingIndex = providerConfigs.findIndex((c) => c.id === currentConfig.id);
     const nextConfigs = [...providerConfigs];
@@ -484,7 +502,10 @@ export const SettingsModal: React.FC = () => {
                   <input
                     type="text"
                     value={currentConfig.baseUrl}
-                    onChange={(e) => setCurrentConfig({ ...currentConfig, baseUrl: e.target.value })}
+                    onChange={(e) => {
+                      setCurrentConfig({ ...currentConfig, baseUrl: e.target.value });
+                      if (formError) setFormError(null);
+                    }}
                     placeholder="https://api.deepseek.com/v1"
                     className="w-full px-3 py-1.5 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs font-mono focus:outline-none focus:border-fox-orange dark:focus:border-fox-orange"
                   />
@@ -590,7 +611,10 @@ export const SettingsModal: React.FC = () => {
                     <input
                       type="text"
                       value={currentConfig.model}
-                      onChange={(e) => setCurrentConfig({ ...currentConfig, model: e.target.value })}
+                      onChange={(e) => {
+                        setCurrentConfig({ ...currentConfig, model: e.target.value });
+                        if (formError) setFormError(null);
+                      }}
                       placeholder="deepseek-chat"
                       className="w-full px-3 py-1.5 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs font-mono focus:outline-none focus:border-fox-orange dark:focus:border-fox-orange"
                     />
@@ -1012,6 +1036,17 @@ export const SettingsModal: React.FC = () => {
           )}
         </div>
 
+        {/* Form validation error (HTTPS rule / missing fields) */}
+        {formError && (
+          <div
+            role="alert"
+            className="px-5 py-2 bg-red-50 dark:bg-red-950/40 border-t border-red-200 dark:border-red-900 text-[11px] text-red-600 dark:text-red-400 flex items-start gap-1.5 flex-shrink-0"
+          >
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{formError}</span>
+          </div>
+        )}
+
         {/* Security transparency note (Planning Sec 7.2) */}
         <div className="px-5 py-2.5 bg-neutral-100/70 dark:bg-neutral-900/50 border-t border-neutral-100 dark:border-neutral-800 text-[10px] text-neutral-500 dark:text-neutral-400 leading-relaxed flex items-center gap-1.5 flex-shrink-0">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
@@ -1032,15 +1067,20 @@ export const SettingsModal: React.FC = () => {
         <div className="px-5 py-3.5 bg-neutral-50 dark:bg-[#151518] border-t border-neutral-100 dark:border-neutral-800 flex items-center justify-between flex-shrink-0">
           {activeTab === 'model' ? (
             <>
-              <button
-                type="button"
-                onClick={handleTest}
-                disabled={testing}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg transition-colors disabled:opacity-50"
-              >
-                {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                {testing ? '正在测试…' : '测试连接'}
-              </button>
+              <div className="flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={handleTest}
+                  disabled={testing}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  {testing ? '正在测试…' : '测试连接'}
+                </button>
+                <span className="text-[10px] text-neutral-400 dark:text-neutral-500 leading-tight">
+                  测试连接会发送一条短消息，可能产生少量费用
+                </span>
+              </div>
 
               <div className="flex items-center gap-2">
                 <button

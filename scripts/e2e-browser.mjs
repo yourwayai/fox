@@ -662,6 +662,143 @@ async function scenarioMobileTabLayout(browser, baseUrl) {
   }
 }
 
+/// Scenario 9 — Spec alignment: HTTPS rule, fee hint, history trimming, stop marker ---
+
+async function scenarioSpecAlignment(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'spec-alignment', { width: 1280, height: 800 }
+  );
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+
+    const longOld = '历史长文'.repeat(200);
+    const now = Date.now();
+    await seedStore(page, {
+      activeDocument: {
+        id: 'doc_spec_alignment',
+        name: 'spec-alignment.md',
+        content: '# 规格对齐测试\n\n短文档内容。',
+        contentHash: 'hash_spec_alignment',
+        scrollProgress: 0,
+        scrollTop: 0,
+      },
+      readingProgress: 0,
+      docScopeMode: 'full_doc',
+      activeQuote: null,
+      draftQuestion: '请继续说明',
+      isPreviewOpen: false,
+      providerConfigs: [
+        {
+          id: 'cfg_spec',
+          name: 'Spec Provider',
+          baseUrl: 'https://api.example.com/v1',
+          apiKey: 'sk-spec-test',
+          model: 'spec-model',
+          contextBudget: 1024,
+        },
+      ],
+      activeConfigId: 'cfg_spec',
+      foxEarState: 'ready',
+      messages: [
+        { id: 'h1', role: 'user', content: '早期问题一', createdAt: now - 6, status: 'done' },
+        { id: 'h2', role: 'assistant', content: longOld, createdAt: now - 5, status: 'done' },
+        { id: 'h3', role: 'user', content: '早期问题二', createdAt: now - 4, status: 'done' },
+        { id: 'h4', role: 'assistant', content: longOld, createdAt: now - 3, status: 'done' },
+        {
+          id: 'h5',
+          role: 'user',
+          content: '最近问题',
+          createdAt: now - 2,
+          status: 'done',
+          historyTotalCount: 4,
+          historyTrimmedCount: 2,
+        },
+        { id: 'h6', role: 'assistant', content: '最近回答', createdAt: now - 1, status: 'done' },
+      ],
+    });
+
+    // 1) Sent message marks the trimmed history range
+    await page.getByText('历史已按预算裁剪：省略早期 2 条（共 4 条）').waitFor({ timeout: 5000 });
+
+    // 2) Prompt preview shows the budget-trimmed history notice
+    await page.getByRole('button', { name: '发送预览' }).click();
+    await page.getByText('本次发送内容预览').waitFor({ timeout: 5000 });
+    const modalText = await page.locator('body').innerText();
+    assert.ok(
+      modalText.includes('已省略最早的') && modalText.includes('历史: '),
+      `preview modal missing trimmed history notice: ${modalText.slice(0, 300)}`
+    );
+    await page.getByRole('button', { name: '关闭' }).click();
+
+    // 3) Settings: fee hint, HTTPS rule with inline error (no alert), loopback HTTP allowed
+    await seedStore(page, { isSettingsOpen: true });
+    await page.getByText('Fox 偏好设置').waitFor({ timeout: 5000 });
+    await page.getByText('测试连接会发送一条短消息，可能产生少量费用').waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('input[placeholder="例如：DeepSeek 默认"]');
+      return Boolean(el && el.value && el.value.length > 0);
+    }, { timeout: 5000 });
+
+    const urlInput = page.getByPlaceholder('https://api.deepseek.com/v1');
+    const modelInput = page.getByPlaceholder('deepseek-chat');
+    await modelInput.fill('spec-model');
+    await urlInput.fill('http://api.example.com/v1');
+    await page.getByRole('button', { name: '保存并使用' }).click();
+    await page.getByText(/远程服务必须使用 HTTPS/).waitFor({ timeout: 5000 });
+    assert.equal(
+      await page.getByText('Fox 偏好设置').isVisible(),
+      true,
+      'settings must stay open when a remote http:// URL is rejected'
+    );
+
+    await page.getByRole('button', { name: '测试连接' }).click();
+    await page.getByText(/远程服务必须使用 HTTPS/).waitFor({ timeout: 5000 });
+
+    await urlInput.fill('http://localhost:11434/v1');
+    await page.getByRole('button', { name: '保存并使用' }).click();
+    await page.getByText('Fox 偏好设置').waitFor({ state: 'hidden', timeout: 5000 });
+    const savedConfigs = await page.evaluate(async () => {
+      const { useAppStore } = await import('/src/store/useAppStore.ts');
+      return useAppStore.getState().providerConfigs.map((c) => c.baseUrl);
+    });
+    assert.ok(
+      savedConfigs.includes('http://localhost:11434/v1'),
+      `loopback HTTP config should be saved, got ${JSON.stringify(savedConfigs)}`
+    );
+
+    // 4) Stopped answer keeps partial content and is visibly marked incomplete
+    await seedStore(page, {
+      messages: [
+        { id: 'u_s', role: 'user', content: '解释一下', createdAt: now, status: 'done' },
+        {
+          id: 'a_s',
+          role: 'assistant',
+          content: '这是已经生成的部分回答。',
+          createdAt: now + 1,
+          status: 'done',
+          incomplete: true,
+          modelName: 'spec-model',
+        },
+      ],
+    });
+    const bubble = await page.locator('.chat-assistant-content').last().innerText();
+    assert.ok(bubble.includes('这是已经生成的部分回答。'), 'partial content must stay visible');
+    assert.ok(bubble.includes('回答未完成（已手动停止）'), 'incomplete badge missing');
+    assert.ok(
+      bubble.includes('模型服务端可能仍在继续生成并计费'),
+      'server-side billing note missing'
+    );
+    assert.equal(
+      await page.evaluate(() => window.__foxE2EDialogs),
+      0,
+      'validation must not use blocking alert()'
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 // Runner -----------------------------------------------------------------------
 
 async function main() {
@@ -696,6 +833,7 @@ async function main() {
     ['Chat header layout: narrow pane keeps mascot/status clear of action icons', scenarioChatHeaderLayout],
     ['Reader header layout: narrow pane keeps title and edit toggle clear of actions', scenarioReaderHeaderLayout],
     ['Mobile tab layout: single-pane 对话/阅读 switch and one-line image gate buttons', scenarioMobileTabLayout],
+    ['Spec alignment: HTTPS rule, fee hint, trimmed history notice and stop marker', scenarioSpecAlignment],
   ];
 
   let passed = 0;

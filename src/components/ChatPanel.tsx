@@ -157,6 +157,27 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                 </div>
               )}
 
+              {/* Stopped / incomplete state (Planning Sec 9.2) */}
+              {m.incomplete && (
+                <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 rounded-lg flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-medium">回答未完成（已手动停止）</p>
+                    <p className="text-[10px] opacity-80 mt-0.5 leading-relaxed">
+                      已停止接收后续内容；模型服务端可能仍在继续生成并计费，请留意用量。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="mt-1 flex items-center gap-1 text-[11px] underline hover:text-amber-800 dark:hover:text-amber-300"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      重新生成回答
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Error state */}
               {m.status === 'error' && (
                 <div className="mt-2 p-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 rounded-lg flex items-start gap-1.5">
@@ -268,6 +289,18 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                 <div className="text-[10px] text-neutral-500 dark:text-neutral-400 flex items-center gap-1 pt-0.5 select-none">
                   <BookOpen className="w-2.5 h-2.5 text-fox-orange" />
                   <span>{m.scopeLabel}</span>
+                </div>
+              )}
+              {typeof m.historyTrimmedCount === 'number' && m.historyTrimmedCount > 0 && (
+                <div className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1 pt-0.5 select-none">
+                  <AlertTriangle className="w-2.5 h-2.5 flex-shrink-0" />
+                  <span>
+                    {m.historyTrimmedCount >= (m.historyTotalCount ?? m.historyTrimmedCount)
+                      ? `历史已按预算裁剪：省略全部 ${m.historyTrimmedCount} 条早期对话`
+                      : `历史已按预算裁剪：省略早期 ${m.historyTrimmedCount} 条（共 ${
+                          m.historyTotalCount ?? m.historyTrimmedCount
+                        } 条）`}
+                  </span>
                 </div>
               )}
             </div>

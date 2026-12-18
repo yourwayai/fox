@@ -1272,6 +1272,456 @@ ${'后续内容 '.repeat(100)}
       }
     });
 
+    // Test 27: Spec-alignment fixes (Planning Sec 4.3 / 4.4 / 4.5 / 9.2)
+    await test('Spec alignment: history trimming, timeout, error classes, HTTPS rule and stop marker', async () => {
+      const makeConfig = (baseUrl = 'https://api.example.com/v1', model = 'test-model') => ({
+        id: 'cfg_t27',
+        name: 'T27',
+        baseUrl,
+        apiKey: 'sk-test-key',
+        model,
+        contextBudget: 4096,
+      });
+      const jsonResponse = (body, status = 200, contentType = 'application/json') =>
+        new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+          status,
+          headers: { 'content-type': contentType },
+        });
+      const makeHistory = (pairs) => {
+        const msgs = [];
+        let t = 1000;
+        for (const [q, a] of pairs) {
+          msgs.push({ id: `u${t}`, role: 'user', content: q, createdAt: t++, status: 'done' });
+          msgs.push({ id: `a${t}`, role: 'assistant', content: a, createdAt: t++, status: 'done' });
+        }
+        return msgs;
+      };
+      const sseResponse = (lines) =>
+        new Response(lines.join('\n'), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      const runStream = async (fetchImpl, options = {}, config = makeConfig()) => {
+        const prevWindow = globalThis.window;
+        globalThis.window = { fetch: fetchImpl };
+        const events = { chunks: [], finishes: [], errors: [] };
+        try {
+          await AIService.streamChat({
+            config,
+            apiMessages: [{ role: 'user', content: 'hi' }],
+            onChunk: (d) => events.chunks.push(d),
+            onFinish: (reason) => events.finishes.push(reason || 'complete'),
+            onError: (e) => events.errors.push(e),
+            ...options,
+          });
+        } finally {
+          globalThis.window = prevWindow;
+        }
+        return events;
+      };
+
+      // --- 1) HTTPS rule for remote Base URLs, HTTP allowed for loopback only ---
+      assert.equal(AIService.validateBaseUrl('https://api.openai.com/v1').valid, true);
+      assert.equal(AIService.validateBaseUrl('http://localhost:11434/v1').valid, true);
+      assert.equal(AIService.validateBaseUrl('http://127.0.0.1:11434/v1').valid, true);
+      assert.equal(AIService.validateBaseUrl('http://[::1]:11434/v1').valid, true);
+      const remoteHttp = AIService.validateBaseUrl('http://api.example.com/v1');
+      assert.equal(remoteHttp.valid, false, 'remote http:// must be rejected');
+      assert.match(remoteHttp.message, /HTTPS/);
+      assert.equal(AIService.validateBaseUrl('').valid, false);
+      assert.equal(AIService.validateBaseUrl('ftp://example.com/v1').valid, false);
+      assert.equal(AIService.isLocalHostname('[::1]'), true);
+      assert.equal(AIService.isLocalHostname('example.com'), false);
+
+      // --- 2) History trimming by budget + visible range marking ---
+      const long = '历史内容'.repeat(60);
+      const history = makeHistory([
+        ['旧问题一', `旧回答一${long}`],
+        ['旧问题二', `旧回答二${long}`],
+        ['最近问题', '最近回答'],
+      ]);
+      const generous = AIService.assemblePromptPreview({
+        documentName: 'doc.md',
+        documentContent: '短文档',
+        docScopeMode: 'full_doc',
+        userQuestion: '现在的问题',
+        history,
+        budget: 8000,
+      });
+      assert.equal(generous.historyTrimmed, false);
+      assert.equal(generous.historyCount, history.length);
+      assert.equal(generous.historyTotalCount, history.length);
+      assert.equal(generous.historyTrimmedCount, 0);
+      assert.equal(generous.apiMessages.length, 1 + history.length + 1);
+
+      const tight = AIService.assemblePromptPreview({
+        documentName: 'doc.md',
+        documentContent: '短文档',
+        docScopeMode: 'full_doc',
+        userQuestion: '现在的问题',
+        history,
+        budget: 420,
+      });
+      assert.equal(tight.historyTrimmed, true, 'tight budget must trim history');
+      assert.ok(tight.historyTrimmedCount > 0);
+      assert.equal(tight.historyCount + tight.historyTrimmedCount, tight.historyTotalCount);
+      assert.ok(tight.estimatedTokens <= tight.budget, 'trimmed payload must fit the budget');
+      assert.equal(tight.isOverBudget, false);
+      assert.ok(
+        tight.apiMessages.some((m) => m.content === '最近回答'),
+        'newest history must be kept'
+      );
+      assert.ok(
+        !tight.apiMessages.some((m) => m.content === '旧问题一' || m.content === `旧回答一${long}`),
+        'oldest history pair must be omitted'
+      );
+      assert.equal(tight.apiMessages[1].role, 'user', 'trimmed history must not start with an orphan assistant');
+
+      // If only an assistant answer fits, it must be dropped with its question.
+      const base = AIService.assemblePromptPreview({
+        documentName: 'doc.md',
+        documentContent: '短文档',
+        docScopeMode: 'full_doc',
+        userQuestion: 'Q',
+        history: [],
+        budget: 4096,
+      });
+      const orphanHistory = makeHistory([['很长的提问'.repeat(40), '好的']]);
+      const orphanBudget = base.estimatedTokens + 5;
+      const orphan = AIService.assemblePromptPreview({
+        documentName: 'doc.md',
+        documentContent: '短文档',
+        docScopeMode: 'full_doc',
+        userQuestion: 'Q',
+        history: orphanHistory,
+        budget: orphanBudget,
+      });
+      assert.equal(orphan.historyCount, 0, 'orphan assistant answer must not be sent alone');
+      assert.equal(orphan.historyTrimmedCount, 2);
+      assert.equal(orphan.apiMessages.length, 2);
+
+      // --- 3) Error taxonomy: auth, model missing, rate limit, incompatible, network ---
+      const sseOk = [
+        'data: {"choices":[{"delta":{"role":"assistant"}}]}',
+        '',
+        'data: {"choices":[{"delta":{"content":"你好"}}]}',
+        '',
+        'data: {"choices":[{"delta":{"content":"世界"}}]}',
+        '',
+        'data: [DONE]',
+        '',
+      ];
+      let ev = await runStream(async () => sseResponse(sseOk));
+      assert.deepEqual(ev.chunks, ['你好', '世界']);
+      assert.deepEqual(ev.finishes, ['complete']);
+      assert.equal(ev.errors.length, 0);
+
+      // Non-streaming JSON completion is accepted as a graceful fallback.
+      ev = await runStream(async () =>
+        jsonResponse({ choices: [{ message: { content: '完整回答' } }] })
+      );
+      assert.deepEqual(ev.chunks, ['完整回答']);
+      assert.deepEqual(ev.finishes, ['complete']);
+
+      // HTML page (wrong Base URL) → incompatible interface
+      ev = await runStream(async () =>
+        jsonResponse('<!DOCTYPE html><html><body>Not Found</body></html>', 200, 'text/html')
+      );
+      assert.match(ev.errors[0], /接口不兼容/);
+      assert.match(ev.errors[0], /HTML/);
+
+      // 404 HTML page → incompatible interface, not "model missing"
+      ev = await runStream(async () =>
+        jsonResponse('<html><body>404</body></html>', 404, 'text/html')
+      );
+      assert.match(ev.errors[0], /接口不兼容/);
+
+      // JSON without choices → incompatible interface
+      ev = await runStream(async () => jsonResponse({ object: 'list', data: [] }));
+      assert.match(ev.errors[0], /接口不兼容/);
+
+      // Non-OpenAI SSE (Anthropic-style) → incompatible interface
+      ev = await runStream(async () =>
+        sseResponse([
+          'event: message_start',
+          'data: {"type":"message_start","message":{"id":"msg_1"}}',
+          '',
+          'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}',
+          '',
+        ])
+      );
+      assert.match(ev.errors[0], /接口不兼容/);
+      assert.match(ev.errors[0], /choices/);
+
+      // SSE error event → mapped by category
+      ev = await runStream(async () =>
+        sseResponse(['data: {"error":{"message":"Rate limit exceeded","type":"rate_limit"}}', ''])
+      );
+      assert.match(ev.errors[0], /请求受限/);
+
+      // HTTP status mapping
+      ev = await runStream(async () =>
+        jsonResponse({ error: { message: 'Invalid API key' } }, 401)
+      );
+      assert.match(ev.errors[0], /鉴权失败/);
+
+      ev = await runStream(async () => jsonResponse({ error: 'forbidden' }, 403));
+      assert.match(ev.errors[0], /鉴权失败/);
+
+      ev = await runStream(async () => jsonResponse({ error: 'not found' }, 404));
+      assert.match(ev.errors[0], /模型不存在/);
+
+      ev = await runStream(async () => jsonResponse({ error: 'slow down' }, 429));
+      assert.match(ev.errors[0], /请求受限/);
+
+      ev = await runStream(async () =>
+        jsonResponse({ error: { message: 'The model `foo` does not exist' } }, 400)
+      );
+      assert.match(ev.errors[0], /模型不存在/);
+
+      ev = await runStream(async () => jsonResponse({ error: { message: 'bad request' } }, 400));
+      assert.match(ev.errors[0], /服务返回错误 \(400\)/);
+
+      // Network failure
+      ev = await runStream(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      assert.match(ev.errors[0], /网络异常/);
+
+      // Insecure remote endpoint is refused before any network call
+      let insecureFetchCalled = false;
+      ev = await runStream(
+        async () => {
+          insecureFetchCalled = true;
+          return sseResponse(sseOk);
+        },
+        {},
+        makeConfig('http://api.example.com/v1')
+      );
+      assert.equal(insecureFetchCalled, false, 'insecure endpoint must not be fetched');
+      assert.match(ev.errors[0], /不安全的服务端点/);
+      assert.match(ev.errors[0], /HTTPS/);
+
+      // --- 4) Request timeout / stream idle timeout / user stop ---
+      const hangingFetch = (_input, init) =>
+        new Promise((_resolve, reject) => {
+          const fail = () => {
+            const e = new Error('aborted');
+            e.name = 'AbortError';
+            reject(e);
+          };
+          if (init?.signal?.aborted) fail();
+          else init?.signal?.addEventListener('abort', fail);
+        });
+
+      ev = await runStream(hangingFetch, { requestTimeoutMs: 30, idleTimeoutMs: 5000 });
+      assert.equal(ev.finishes.length, 0);
+      assert.match(ev.errors[0], /请求超时/);
+
+      const idleFetch = (_input, init) => {
+        const stream = new ReadableStream({
+          start(controller) {
+            const onAbort = () =>
+              controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            if (init?.signal?.aborted) onAbort();
+            else init?.signal?.addEventListener('abort', onAbort);
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          })
+        );
+      };
+      ev = await runStream(idleFetch, { requestTimeoutMs: 5000, idleTimeoutMs: 40 });
+      assert.equal(ev.finishes.length, 0);
+      assert.match(ev.errors[0], /响应超时/);
+
+      // Manual stop resolves as onFinish('stopped'), keeping received chunks.
+      {
+        const prevWindow = globalThis.window;
+        const stopFetch = (_input, init) => {
+          const stream = new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode('data: {"choices":[{"delta":{"content":"部分"}}]}\n\n')
+              );
+              init?.signal?.addEventListener('abort', () => {
+                try {
+                  controller.error(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+                } catch {
+                  // stream already closed
+                }
+              });
+            },
+          });
+          return Promise.resolve(
+            new Response(stream, {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            })
+          );
+        };
+        globalThis.window = { fetch: stopFetch };
+        const stopEvents = { chunks: [], finishes: [], errors: [] };
+        try {
+          const pending = AIService.streamChat({
+            config: makeConfig(),
+            apiMessages: [{ role: 'user', content: 'hi' }],
+            onChunk: (d) => stopEvents.chunks.push(d),
+            onFinish: (r) => stopEvents.finishes.push(r),
+            onError: (e) => stopEvents.errors.push(e),
+            requestTimeoutMs: 5000,
+            idleTimeoutMs: 5000,
+          });
+          const deadline = Date.now() + 1000;
+          while (stopEvents.chunks.length === 0 && Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 5));
+          }
+          AIService.stopGenerating();
+          await pending;
+        } finally {
+          globalThis.window = prevWindow;
+        }
+        assert.deepEqual(stopEvents.chunks, ['部分']);
+        assert.deepEqual(stopEvents.finishes, ['stopped']);
+        assert.equal(stopEvents.errors.length, 0);
+      }
+
+      // testConnection: HTTPS guard, timeout and HTML detection
+      {
+        const prevWindow = globalThis.window;
+        let calls = 0;
+        try {
+          globalThis.window = {
+            fetch: async (_input, init) => {
+              calls++;
+              return hangingFetch(_input, init);
+            },
+          };
+          const insecure = await AIService.testConnection(makeConfig('http://api.example.com/v1'));
+          assert.equal(insecure.success, false);
+          assert.match(insecure.message, /配置无效/);
+          assert.match(insecure.message, /HTTPS/);
+          assert.equal(calls, 0, 'testConnection must reject insecure URLs before fetching');
+
+          const timedOut = await AIService.testConnection(makeConfig(), 30);
+          assert.equal(timedOut.success, false);
+          assert.match(timedOut.message, /请求超时/);
+
+          globalThis.window = {
+            fetch: async () => jsonResponse('<html><body>site</body></html>', 200, 'text/html'),
+          };
+          const html = await AIService.testConnection(makeConfig());
+          assert.equal(html.success, false);
+          assert.match(html.message, /接口不兼容/);
+
+          globalThis.window = {
+            fetch: async () => jsonResponse({ choices: [] }),
+          };
+          const ok = await AIService.testConnection(makeConfig());
+          assert.equal(ok.success, true);
+          assert.match(ok.message, /连接成功/);
+        } finally {
+          globalThis.window = prevWindow;
+        }
+      }
+
+      // --- 5) Store: stopped answers are kept and flagged incomplete ---
+      {
+        const prevWindow = globalThis.window;
+        const prevLocalStorage = globalThis.localStorage;
+        const prevIsTauri = globalThis.isTauri;
+        const lsMap = new Map();
+        globalThis.localStorage = {
+          getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+          setItem: (k, v) => lsMap.set(k, String(v)),
+          removeItem: (k) => lsMap.delete(k),
+          clear: () => lsMap.clear(),
+          key: (i) => Array.from(lsMap.keys())[i] ?? null,
+          get length() {
+            return lsMap.size;
+          },
+        };
+        globalThis.isTauri = false;
+        globalThis.window = {
+          indexedDB: new IDBFactory(),
+          localStorage: globalThis.localStorage,
+          matchMedia: undefined,
+        };
+        try {
+          const { useAppStore } = await server.ssrLoadModule('./src/store/useAppStore.ts');
+          useAppStore.setState({
+            activeDocument: null,
+            messages: [
+              { id: 'u_stop', role: 'user', content: '问题', createdAt: 1, status: 'done' },
+              {
+                id: 'a_stop',
+                role: 'assistant',
+                content: '已经生成的部分',
+                createdAt: 2,
+                status: 'streaming',
+                modelName: 'm',
+              },
+            ],
+            foxEarState: 'generating',
+          });
+          useAppStore.getState().stopGeneration();
+          const stopped = useAppStore.getState().messages.at(-1);
+          assert.equal(stopped.status, 'done');
+          assert.equal(stopped.incomplete, true, 'stopped answer must be flagged incomplete');
+          assert.equal(stopped.content, '已经生成的部分', 'partial content must be preserved');
+          assert.equal(useAppStore.getState().foxEarState, 'ready');
+
+          useAppStore.setState({
+            messages: [
+              { id: 'u_stop2', role: 'user', content: '问题2', createdAt: 3, status: 'done' },
+              { id: 'a_stop2', role: 'assistant', content: '', createdAt: 4, status: 'streaming' },
+            ],
+            foxEarState: 'generating',
+          });
+          useAppStore.getState().stopGeneration();
+          const stoppedEmpty = useAppStore.getState().messages.at(-1);
+          assert.equal(stoppedEmpty.content, '（已手动停止回答）');
+          assert.equal(stoppedEmpty.incomplete, true);
+          useAppStore.setState({ messages: [], foxEarState: 'ready' });
+        } finally {
+          globalThis.window = prevWindow;
+          globalThis.localStorage = prevLocalStorage;
+          globalThis.isTauri = prevIsTauri;
+        }
+      }
+
+      // --- 6) UI / store wiring contracts ---
+      const root = process.cwd();
+      const read = (p) => fs.readFileSync(path.join(root, p), 'utf-8');
+      const settings = read(path.join('src', 'components', 'SettingsModal.tsx'));
+      const previewModal = read(path.join('src', 'components', 'PromptPreviewModal.tsx'));
+      const chat = read(path.join('src', 'components', 'ChatPanel.tsx'));
+      const store = read(path.join('src', 'store', 'useAppStore.ts'));
+      const liveE2e = read(path.join('scripts', 'e2e-live-model.mjs'));
+      const browserE2e = read(path.join('scripts', 'e2e-browser.mjs'));
+
+      assert.ok(settings.includes('AIService.validateBaseUrl(currentConfig.baseUrl)'));
+      assert.ok(settings.includes('测试连接会发送一条短消息，可能产生少量费用'));
+      assert.ok(
+        !settings.includes("alert('请填写完整的 Base URL 和模型名称')"),
+        'settings must show inline validation instead of alert()'
+      );
+      assert.ok(previewModal.includes('previewInfo.historyTrimmed') && previewModal.includes('已省略最早'));
+      assert.ok(chat.includes('回答未完成（已手动停止）') && chat.includes('模型服务端可能仍在继续生成并计费'));
+      assert.ok(chat.includes('历史已按预算裁剪'));
+      assert.ok(store.includes('historyTrimmedCount: preview.historyTrimmedCount'));
+      assert.ok(store.includes("reason === 'stopped'") && store.includes('incomplete: true'));
+      assert.ok(store.includes('AIService.isLocalHostname(hostname)'));
+      assert.ok(liveE2e.includes('incomplete') && liveE2e.includes('可能产生少量费用'));
+      assert.ok(
+        browserE2e.includes('Spec alignment: HTTPS rule, fee hint, trimmed history notice and stop marker'),
+        'browser E2E must cover the spec-alignment UI scenario'
+      );
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);

@@ -49,6 +49,12 @@ export interface ChatMessage {
   scopeLabel?: string;
   modelName?: string;
   errorMessage?: string;
+  /** True when a streamed answer was stopped before completion (Planning Sec 9.2). */
+  incomplete?: boolean;
+  /** Valid history count before budget trimming (user messages, Planning Sec 4.5). */
+  historyTotalCount?: number;
+  /** Oldest history messages omitted by budget trimming (user messages). */
+  historyTrimmedCount?: number;
 }
 
 export interface RecentDocumentMeta {

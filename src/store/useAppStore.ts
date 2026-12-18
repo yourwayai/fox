@@ -560,6 +560,7 @@ export const useAppStore = create<AppState>((set, get) => {
             ...last,
             content: last.content || '（已手动停止回答）',
             status: 'done',
+            incomplete: true,
           };
           const next = [...messages.slice(0, lastIdx), updated];
           set({ messages: next, foxEarState: 'ready' });
@@ -598,7 +599,7 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         const urlObj = new URL(config.baseUrl);
         const hostname = urlObj.hostname;
-        const isLocal = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+        const isLocal = AIService.isLocalHostname(hostname);
         const confirmed = StorageService.getConfirmedDomains();
         if (!isLocal && !confirmed.includes(hostname)) {
           set({
@@ -655,6 +656,8 @@ export const useAppStore = create<AppState>((set, get) => {
         status: 'done',
         quote: effectiveQuote || undefined,
         scopeLabel: preview.scopeLabel,
+        historyTotalCount: preview.historyTotalCount,
+        historyTrimmedCount: preview.historyTrimmedCount,
       };
 
       const assistantMsgId = `msg_asst_${now + 1}`;
@@ -724,14 +727,17 @@ export const useAppStore = create<AppState>((set, get) => {
           }
           scheduleStreamSave();
         },
-        onFinish: () => {
+        onFinish: (reason) => {
           const lastIdx = sessionMessages.length - 1;
           const prevAsst = sessionMessages[lastIdx];
           if (prevAsst && prevAsst.id === assistantMsgId) {
+            const stopped = reason === 'stopped';
             const updatedAsst: ChatMessage = {
               ...prevAsst,
-              content: prevAsst.content || '（未返回内容）',
+              content:
+                prevAsst.content || (stopped ? '（已手动停止回答）' : '（未返回内容）'),
               status: 'done',
+              ...(stopped ? { incomplete: true } : {}),
             };
             sessionMessages = [...sessionMessages.slice(0, lastIdx), updatedAsst];
           }
