@@ -68,6 +68,9 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
+      // Avoid EMFILE (too many open files) in constrained CI/Amplify containers
+      // when Rollup traverses large barrel exports such as lucide-react.
+      maxParallelFileOps: 5,
       output: {
         manualChunks,
       },
