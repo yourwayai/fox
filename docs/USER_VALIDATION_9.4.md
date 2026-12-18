@@ -1,8 +1,9 @@
 # Fox 规划书 9.4 节「用户验证」执行方案与访谈反馈包
 
 > **依据**：《[Fox_Markdown_AI_伴读工具项目规划书.md](Fox_Markdown_AI_伴读工具项目规划书.md)》第 9.4 节  
-> **测试版本**：Fox v0.2.1（在线体验：[https://foxai.app.tc/](https://foxai.app.tc/) · 桌面安装包：[GitHub Release v0.2.1](https://github.com/yourwayai/fox/releases/tag/v0.2.1)）  
-> **数据原则**：严格遵循规划书隐私原则——**零隐式遥测、零行为埋点**，全部结果仅通过现场/远程观察记录、结构化访谈及用户自愿填写反馈收集。
+> **测试版本**：Fox v0.2.1（在线体验：[https://demo.fox-app.loc.cc/](https://demo.fox-app.loc.cc/) · 桌面安装包：[GitHub Release v0.2.1](https://github.com/yourwayai/fox/releases/tag/v0.2.1)）  
+> **数据原则**：严格遵循规划书隐私原则——**零隐式遥测、零行为埋点**，全部结果仅通过现场/远程观察记录、结构化访谈及用户自愿填写反馈收集。  
+> **当前状态（2026-12-18）**：外部用户访谈 **暂缓**（现阶段优先打磨工具），本文件作为后续启动时的完整执行包原样保留，暂不开展招募与访谈。
 
 ---
 
@@ -23,10 +24,10 @@
 | :---: | :--- | :---: | :--- |
 | A | **开发者**（常读 README / 设计方案 / 代码片段） | 2～3 名 | 1 名桌面端（macOS/Windows）+ 1～2 名 Web 端 |
 | B | **学生与学习者**（阅读含公式的学习笔记/论文材料） | 2 名 | Web 端或桌面端（使用自备 DeepSeek/OpenAI 或本地 Ollama） |
-| C | **知识工作者**（阅读研究资料、总结与追问） | 1～2 名 | Web 端（`https://foxai.app.tc/`） |
+| C | **知识工作者**（阅读研究资料、总结与追问） | 1～2 名 | Web 端（`https://demo.fox-app.loc.cc/`） |
 | D | **已有 AI API / 本地模型用户**（注重成本与数据隐私） | 1～2 名 | 桌面端（验证 Keychain 托管或本地 Ollama 免 Key 接入） |
 
-> **macOS 桌面端测试提醒**：当前 `v0.2.1` 尚未配置 Apple Developer 公证签名，若受测者下载 `Fox_0.2.1_aarch64.dmg` / `Fox_0.2.1_x64.dmg` 遇到“无法验证开发者”或“已损坏”提示，需提前告知其在安装后执行 `xattr -cr /Applications/Fox.app`，或直接使用免安装的线上体验地址 [https://foxai.app.tc/](https://foxai.app.tc/)。
+> **macOS 桌面端测试提醒**：当前 `v0.2.1` 尚未配置 Apple Developer 公证签名，若受测者下载 `Fox_0.2.1_aarch64.dmg` / `Fox_0.2.1_x64.dmg` 遇到“无法验证开发者”或“已损坏”提示，需提前告知其在安装后执行 `xattr -cr /Applications/Fox.app`，或直接使用免安装的线上体验地址 [https://demo.fox-app.loc.cc/](https://demo.fox-app.loc.cc/)（已运行 v0.2.1 最新构建）。
 
 ---
 
@@ -82,7 +83,7 @@
 
 ```markdown
 - 受测者编号：U0X（画像：□ 开发者  □ 学生  □ 知识工作者  □ API 老用户）
-- 使用端：□ Web (https://foxai.app.tc/)   □ macOS 桌面端   □ Windows 桌面端
+- 使用端：□ Web (https://demo.fox-app.loc.cc/)   □ macOS 桌面端   □ Windows 桌面端
 - 接入模型服务：□ DeepSeek  □ OpenAI  □ 本地 Ollama  □ 其他 OpenAI 兼容端点
 
 | 任务 / 指标 | 完成情况 | 耗时(秒) | 观察到的卡点 / 原话摘录 |
@@ -138,7 +139,8 @@
 根据同期完成的《[REGRESSION_TEST_REPORT_v0.2.0.md](REGRESSION_TEST_REPORT_v0.2.0.md)》线上回归与后续整改结果：
 - **已验证就绪**：核心伴读流程、API Key 掩码、首次外发域名安全确认、外链图片防信标闸门、脚本拦截与持久化恢复均在线上通过验证。
 - **原建议验证前热修已全部完成**：浅色模式代码块文字对比度（#1）、划选工具条折行（#2）两项 P1 问题，以及 `ChatPanel` / `MarkdownReader` 顶栏重叠、`390×844` 移动端分栏（#3～#5）三项 P2 布局问题均已修复，并由 `npm test`（27/27）与真实 Chromium `npm run e2e`（8/8）回归通过。
-- **线上站点待重新部署**：核对 `https://foxai.app.tc/` 当前线上入口构建仍为旧版本（缺少 Task 15 的布局修复与移动端单栏切换），邀请外部用户前需由站点管理员将最新 `dist/` 重新部署至 AWS Amplify（详见回归报告第六节）。
+- **线上测试入口已就绪**：`https://demo.fox-app.loc.cc/` 已运行 v0.2.1 最新构建（入口 `assets/index-Bvx9Yr-W.js`，含 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记，即包含 Task 15 布局修复）；`https://foxai.app.tc/` 仍为旧构建，后续如需使用该域名需站点管理员在 AWS Amplify 重新部署最新 `dist/`。
+- **当前状态**：外部用户验证 **暂缓**，待工具打磨阶段结束后再启动招募与访谈。
 
 ### 5.3 验证材料内部预演记录（2026-12-18，非外部用户数据）
 - 在生产构建 `dist/` + 真实 Chromium（`1440×900`、`390×844`）上加载 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md) 完成走查：KaTeX 8 个节点、Mermaid 1 个 SVG、代码块 73 个高亮 token（最低对比度 6.37:1）、外链图片 0 次请求、划选工具条 6 个按钮单行且完全在视口内、390px 单栏 Tab 切换与按钮 26px 单行正常，0 页面错误 / 0 外部请求。

@@ -139,7 +139,7 @@
 - ✅ README / README_EN / 本报告 / `docs/TODO.md` 与当前实现对齐（Task 23）
 - ✅ P2 三项窄屏布局问题已修复并通过真实 Chromium 回归（Task 15 的布局部分，2026-12-17）
 - ✅ `v0.2.1` 已发布（2026-12-18，tag `v0.2.1` → 提交 `8a46115`）：Release 流水线三平台构建成功并发布 6 个安装产物；因仓库未配置 Apple Secrets，按降级策略输出未签名产物并附 `xattr` 提示
-- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）需先将最新 `dist/` 重新部署至 `https://foxai.app.tc/`（当前线上构建仍为 Task 15 之前的版本），再招募 5～10 名真实用户完成访谈；`v0.2.1` 的 macOS 正式公证版需在 GitHub Secrets 配置 Apple Developer 凭据（见第六节）。
+- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）**已决定暂缓**（2026-12-18，现阶段优先打磨工具），待后续启动时再按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 招募 5～10 名真实用户（线上测试入口 `https://demo.fox-app.loc.cc/` 已运行最新构建）；`v0.2.1` 的 macOS 正式公证版需在 GitHub Secrets 配置 Apple Developer 凭据（见第六节）。
 
 ---
 
@@ -165,6 +165,8 @@
 | 部署权限 | 本机可用 AWS 账号（`357568621058`）下 Amplify App 为空、无 CloudFront 分发、无 fox 相关 S3 桶；仓库也无 Web 部署 workflow，无法代为部署 |
 
 > **结论**：需站点管理员将最新 `dist/`（`npm run build` 产物，已通过 `build:budget`）重新部署至 AWS Amplify（或配置仓库自动构建），线上才会包含 #1～#5 的全部修复。
+>
+> **补充核对（2026-12-18）**：在线演示站 `https://demo.fox-app.loc.cc/`（nginx，入口 `assets/index-Bvx9Yr-W.js`）已包含 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记与 `0.2.1` 版本号，即已运行最新构建，可作为后续 9.4 验证的 Web 测试入口。
 
 ### 6.3 验证材料内部预演（非外部用户数据）
 
@@ -181,6 +183,6 @@
 
 ### 6.4 仍待外部条件
 
-- **Task 14（9.4 用户验证访谈）**：① 将最新 `dist/` 部署至 `https://foxai.app.tc/`；② 按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 招募 5～10 名真实目标用户完成 5 项任务卡与 6 维问卷，并回填汇总评分表（本报告未代填任何虚构用户数据）。
+- **Task 14（9.4 用户验证访谈）— 暂缓（2026-12-18 决定）**：现阶段优先打磨工具，暂不开展外部招募与访谈；后续启动时使用已运行最新构建的 `https://demo.fox-app.loc.cc/`（或由站点管理员将最新 `dist/` 部署至 `https://foxai.app.tc/`），按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 完成 5 项任务卡与 6 维问卷并回填汇总评分表（本报告未代填任何虚构用户数据）。
 - **macOS 正式公证发布**：在 GitHub Repository Secrets 配置 `APPLE_CERTIFICATE` / `APPLE_API_KEY` 等凭据后重新发版。
 
