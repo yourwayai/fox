@@ -262,3 +262,33 @@
 - `npm run e2e`：**9 / 9 通过**（新增第 9 个场景 `Spec alignment`：验证设置面板费用提示、远程 `http://` 内联拒绝且不弹 `alert`、本机 `http://localhost` 可保存、历史裁剪提示与预览面板提示、停止回答未完成标记与计费提示）。
 - `npx tsc -b`：0 错误；`npm run build` + `npm run build:budget`：通过（首屏 274.6 KB gz / 总计 1684.6 KB gz）。
 - `scripts/e2e-live-model.mjs`：停止生成步骤新增 `incomplete` 标记与界面提示断言，配置步骤新增费用提示断言，测试连接结果匹配补充超时 / 接口不兼容文案（该脚本需真实密钥，本次未运行）。
+
+---
+
+## 十、1 MB 文档可读性性能基准（2026-12-18）
+
+按规划书 §9.2「约 1 MB 的常规 Markdown 目标为 2 秒内可阅读；大量图片及超大代码块单独测试」先测量、再决定是否优化。
+
+### 10.1 方法与环境
+
+- 新增 `scripts/bench-large-doc.mjs` + `npm run bench:large-doc`：先 `npm run build`，脚本用 Vite `preview` 提供**生产构建**，在真实 Chromium 中通过真实文件输入框载入夹具。
+- 夹具：`/tmp/fox-large-doc-fixture.md`，**1,048,744 字节 / 522 节**；由标题、正文段落、粗体/斜体/链接/行内代码、列表与少量 3 行代码块组成，不含图片、Mermaid、KaTeX 或超大代码块（属于「常规 Markdown」）。
+- 计时口径：页面侧 `performance.now()`，从选择文件前起算；「首个可读」= 阅读器 `.markdown-body` 中出现首个 `h1`；「全文完成」= 文末唯一标记 `基准终点标记` 出现在 DOM。另有 CDP `Performance` 域统计任务/脚本/布局时间、`longtask` 观测、`Storage.prototype.setItem` 大写入耗时与下一帧响应延迟。
+- 测试机：Apple M5 / arm64 / macOS 26.7.3 / Node v22.23.4 / Chrome 159.0.8154.112；常规 3 次运行，另以 CDP 4× CPU 降速跑 2 次评估余量。报告：`/tmp/fox-large-doc-bench.json`、`/tmp/fox-large-doc-bench-throttled.json`。
+
+### 10.2 实测结果
+
+| 场景 | 首个可读（中位数） | 全文完成（中位数） | 长任务 | 脚本 / 布局时间 | 1 MB localStorage 写入 | 2 s 目标 |
+| :--- | :---: | :---: | :---: | :--- | :---: | :---: |
+| 正常速度（3 次：1205.5 / 1236.6 / 1183.5 ms） | **1205.5 ms** | 1206.1 ms | 2 次 / ~913 ms（最长 ~570 ms） | ~954 ms / ~126 ms | < 1 ms | ✅ PASS |
+| 4× CPU 降速（2 次：4291.4 / 4509.9 ms） | 4509.9 ms | 4512.7 ms | 5 次 / ~3700 ms | ~3460 ms / ~560 ms | ~2–3 ms | ❌ FAIL（仅作余量探测） |
+
+- 三个独立工具的耗时（Node SSR 直接测量同一份夹具）：`extractTocFromMarkdown` 1.7 ms、`computeContentHash` 1.4 ms、`buildDocumentId` 0.0 ms——不是瓶颈。
+- 主要成本集中在一次性的 ReactMarkdown 解析 + React 提交（脚本 ~0.95 s）与布局（~0.13 s）；1 MB 内容同步写入 localStorage 仅 <1 ms（Chrome 实测），IndexedDB 写入为异步。
+- 首个可读与全文完成时间几乎相同（差 <1 ms），即当前实现是一次性整体提交，没有渐进式渲染。渲染完成后下一帧延迟 3.7 ms，主线程恢复响应。
+
+### 10.3 决策
+
+- **暂不优化**：在本测试机上 1.05 MB 常规 Markdown 约 1.2 s 可读，低于 2 s 目标且留有约 40% 余量；开销可解释、无异常长任务堆积。
+- 4× CPU 降速下为 4.5 s，说明余量有限：若「约定测试机」明显慢于本机（约 2.3 倍以上），需要重新评估。届时优先考虑渐进式/分段渲染（先呈现首屏正文，其余分片提交）或把非关键工作移出首屏关键路径；不会为此牺牲选区定位、锚点跳转与会话隔离。
+- 本基准是手动工具，**不纳入 CI 硬门禁**（尚无约定的统一测试机）；大量图片与超大代码块按 §9.2 另行单独测试。

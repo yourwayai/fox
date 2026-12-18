@@ -123,6 +123,7 @@ npm run notarize:macos # sign & notarize macOS app/DMG via xcrun notarytool
 npm test             # unit / contract cases
 npm run e2e          # Playwright browser E2E (run npx playwright install chromium first)
 npm run e2e:live     # real-model E2E acceptance (needs FOX_E2E_BASE_URL / MODEL / API_KEY; not part of CI)
+npm run bench:large-doc # 1 MB Markdown readability benchmark (run npm run build first; not part of CI)
 npm run test:rust    # Rust backend unit tests
 npm run build:budget # gzip size budget check after a production build
 ```

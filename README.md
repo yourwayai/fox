@@ -123,6 +123,7 @@ npm run notarize:macos # macOS Developer ID 签名与 notarytool 公证（需配
 npm test            # 单元 / 契约用例
 npm run e2e         # Playwright 浏览器 E2E（需先 npx playwright install chromium）
 npm run e2e:live    # 真实模型端到端验收（需配置 FOX_E2E_BASE_URL / MODEL / API_KEY，不随 CI 运行）
+npm run bench:large-doc # 1 MB Markdown 可读性基准（需先 npm run build，不随 CI 运行）
 npm run test:rust   # Rust 后端单元测试
 npm run build:budget # 生产构建后的 gzip 体积预算校验
 ```
