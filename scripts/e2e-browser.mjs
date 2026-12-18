@@ -266,14 +266,11 @@ async function scenarioMermaidSecurity(browser, baseUrl) {
 
 async function scenarioRemoteImageGate(browser, baseUrl) {
   const { context, page } = await newScenarioContext(browser, baseUrl, 'remote-image');
-  // Expected in this scenario: (a) React warns about the gate's <div> living
-  // inside the <p> react-markdown wraps an image paragraph in — pre-existing
-  // markup shape that predates this suite; (b) the aborted tracker request
-  // logs "Failed to load resource" once the user opts in.
-  page.__allowConsoleErrors = [
-    /validateDOMNesting/,
-    /Failed to load resource: net::ERR_FAILED/,
-  ];
+  // Expected in this scenario: the aborted tracker request logs
+  // "Failed to load resource" once the user opts in. The gate card renders
+  // phrasing content (spans) inside the <p> react-markdown wraps images in,
+  // so no validateDOMNesting warning is allowed here anymore.
+  page.__allowConsoleErrors = [/Failed to load resource: net::ERR_FAILED/];
   const imageRequests = [];
   page.on('request', (req) => {
     if (/tracker\.example/i.test(req.url())) imageRequests.push(req.url());
@@ -611,9 +608,8 @@ async function scenarioMobileTabLayout(browser, baseUrl) {
   const { context, page } = await newScenarioContext(
     browser, baseUrl, 'mobile-tab-layout', { width: 390, height: 844 }
   );
-  // react-markdown wraps a standalone image in <p>; the gate card is a <div>.
-  // This known warning is already allowlisted in the remote-image scenario.
-  page.__allowConsoleErrors = [/validateDOMNesting/];
+  // react-markdown wraps a standalone image in <p>; the gate card renders
+  // phrasing content (spans), so no console allowlist is needed here.
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('.markdown-body').first().waitFor({ timeout: 20_000 });

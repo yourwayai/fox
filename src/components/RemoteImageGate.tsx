@@ -15,6 +15,12 @@ export interface RemoteImageGateProps extends React.ImgHTMLAttributes<HTMLImageE
   onAllowAllDocImages?: () => void;
 }
 
+/**
+ * NOTE: react-markdown wraps standalone Markdown images in a `<p>` element, so
+ * this component must render phrasing content only. Every container below is a
+ * `<span>` with explicit block/flex display classes instead of `<div>` / `<p>`
+ * to avoid invalid `<div>`-inside-`<p>` markup (React `validateDOMNesting`).
+ */
 export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
   ({
     src,
@@ -62,13 +68,13 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
     if (isPermitted) {
       if (hasError) {
         return (
-          <div className="my-3 p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-900/60 text-xs text-neutral-600 dark:text-neutral-400 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0 truncate">
+          <span className="flex my-3 p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-900/60 text-xs text-neutral-600 dark:text-neutral-400 items-center justify-between gap-3">
+            <span className="flex items-center gap-2 min-w-0 truncate">
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="truncate">
                 外链图片加载失败：{alt ? `“${alt}”` : hostname || resolvedSrc}
               </span>
-            </div>
+            </span>
             <button
               type="button"
               onClick={() => setHasError(false)}
@@ -76,12 +82,12 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
             >
               重试
             </button>
-          </div>
+          </span>
         );
       }
 
       return (
-        <div className="relative group my-3 inline-block max-w-full">
+        <span className="relative group my-3 inline-block max-w-full">
           <img
             src={resolvedSrc}
             alt={alt || ''}
@@ -98,20 +104,20 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
               {hostname}
             </span>
           )}
-        </div>
+        </span>
       );
     }
 
     // Default Gate: Block remote network request and display interactive confirmation card
     return (
-      <div className="my-3.5 p-3 rounded-xl border border-dashed border-amber-300/80 dark:border-amber-700/60 bg-amber-50/40 dark:bg-amber-950/20 text-neutral-800 dark:text-neutral-200 text-xs select-none transition-all">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
+      <span className="block my-3.5 p-3 rounded-xl border border-dashed border-amber-300/80 dark:border-amber-700/60 bg-amber-50/40 dark:bg-amber-950/20 text-neutral-800 dark:text-neutral-200 text-xs select-none transition-all">
+        <span className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span className="flex items-start gap-2.5 min-w-0">
+            <span className="p-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0">
               <ShieldAlert className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+            </span>
+            <span className="block min-w-0">
+              <span className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-neutral-900 dark:text-neutral-100">
                   外链图片已拦截
                 </span>
@@ -126,19 +132,19 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                     {hostname}
                   </span>
                 )}
-              </div>
-              <p
-                className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 truncate"
+              </span>
+              <span
+                className="block text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 truncate"
                 title={alt || resolvedSrc}
               >
                 {alt ? `图片描述：“${alt}”` : resolvedSrc}
-              </p>
-            </div>
-          </div>
+              </span>
+            </span>
+          </span>
 
           {/* Action buttons — flex-wrap + nowrap keeps each label on one line
               when the gate card is squeezed into a phone-width reader pane. */}
-          <div className="flex flex-wrap items-center gap-1.5 self-stretch sm:self-center sm:shrink-0 sm:justify-end">
+          <span className="flex flex-wrap items-center gap-1.5 self-stretch sm:self-center sm:shrink-0 sm:justify-end">
             <button
               type="button"
               onClick={() => {
@@ -177,9 +183,9 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                 全部放行
               </button>
             )}
-          </div>
-        </div>
-      </div>
+          </span>
+        </span>
+      </span>
     );
   }
 );

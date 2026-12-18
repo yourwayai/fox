@@ -279,7 +279,7 @@ async function main() {
   const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: VIEWPORT });
   const page = await context.newPage();
-  page.__allowConsoleErrors = [/Failed to load resource.*(400|401|429)/, /validateDOMNesting/];
+  page.__allowConsoleErrors = [/Failed to load resource.*(400|401|429)/];
   attachErrorTracking(page);
 
   const artifacts = { screenshots: [] };

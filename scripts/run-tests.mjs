@@ -1250,6 +1250,19 @@ ${'后续内容 '.repeat(100)}
       assert.ok(gate.includes('flex flex-wrap'), 'remote image gate actions must wrap');
       assert.ok(gate.includes('whitespace-nowrap shrink-0'), 'gate button labels must stay on one line');
 
+      // RemoteImageGate renders inside the <p> react-markdown wraps images in:
+      // it must emit phrasing content only (no block-level <div>/<p> tags), and
+      // the E2E suite must not need to allowlist validateDOMNesting anymore.
+      assert.ok(
+        !/<(div|p)\s/.test(gate),
+        'RemoteImageGate must not render block-level <div>/<p> inside markdown paragraphs'
+      );
+      assert.ok(gate.includes('<span'), 'RemoteImageGate should use span-based containers');
+      assert.ok(
+        !e2e.includes('/validateDOMNesting/'),
+        'E2E suite must not allowlist validateDOMNesting after the gate fix'
+      );
+
       for (const scenario of [
         'Chat header layout',
         'Reader header layout',
