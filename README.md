@@ -147,6 +147,13 @@ npm run build:budget # 生产构建后的 gzip 体积预算校验
 
 <br>
 
+## 赞助
+fox 在线演示（https://demo.fox-app.loc.cc/）运行在 Enzonic 赞助服务器上。
+<p align="center">
+<a href="https://enzonic.com"><strong>Powered by Enzonic</strong></a>
+</p>
+<br>
+
 ## 开源协议
 
 本项目采用 [MIT License](LICENSE) 开源协议。

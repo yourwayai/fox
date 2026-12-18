@@ -147,6 +147,13 @@ npm run build:budget # gzip size budget check after a production build
 
 <br>
 
+## Sponsors
+The fox live demo (https://demo.fox-app.loc.cc/) runs on a server sponsored by Enzonic.
+<p align="center">
+<a href="https://enzonic.com"><strong>Powered by Enzonic</strong></a>
+</p>
+<br>
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
