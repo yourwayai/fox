@@ -154,6 +154,7 @@
   - **目标**：邀请 5～10 名目标用户完成真实阅读任务，通过访谈与零遥测自愿问卷验证核心伴读价值与 Fox 动效接受度。
   - **当前进展**：
     - ✅ 已交付完整执行方案与材料：[USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md)（招募画像配比、5 步任务卡、观察记录表、6 维自愿问卷及验收门槛）与标准化测试样本 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md)（`791a86a`）；测试版本与 5.2 节准备状态已更新至 `v0.2.1`。
+    - ✅ 内部预演（2026-12-18，非外部用户数据）：用生产构建 `dist/` + 真实 Chromium 在 `1440×900` 与 `390×844` 加载 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md) 走查通过 —— KaTeX 8 节点、Mermaid 1 SVG、代码 token 最低对比度 6.37:1、外链图片 0 次请求、划选工具条 6 按钮单行（467×38 在视口内）、390px 单栏 Tab 与按钮 26px 单行，0 `pageerror` / 0 外部请求（详见回归报告 6.3）。
     - ⏳ **待办（2026-12-18 核对，两项均需外部条件）**：
       1. **线上重新部署**：`https://foxai.app.tc/` 当前入口构建为 `index-Weh8C1lO.js`（含 Task 22 vendor 拆包，但缺少 Task 15 的 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记），落后于 `main`；本机可用的 AWS 账号（`357568621058`）下没有 Amplify App / CloudFront 分发，无法代为部署。需站点管理员将最新 `dist/`（或连接仓库自动构建）重新部署至 Amplify 后再邀请用户。
       2. **真实用户访谈**：招募 5～10 名覆盖开发者 / 学生 / 知识工作者的真实受测者，使用 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md) 完成任务卡并填写 6 维评分与访谈记录（验收门槛见 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 第 5 节）；**未代填任何虚构用户数据**。
@@ -165,7 +166,7 @@
     - [x] 优化 `ChatPanel` 顶栏在生成对话出现「导出」「清空」图标后与 `FoxMascot` / 模型胶囊的重叠问题（`src/components/ChatPanel.tsx`）。
     - [x] 优化「工作区侧边栏 + 双栏编辑预览」同时展开时 `MarkdownReader` 顶栏 `编辑中` 与 `工作区` 按钮的微重叠（`src/components/MarkdownReader.tsx`）。
     - [x] 改善 `390×844` 移动端窄屏体验（`<768px` 单栏 Tab 切换 + `RemoteImageGate` 按钮 `flex-wrap`）。
-    - [x] 发布 `v0.2.1`：版本号统一升级至 `0.2.1`（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json`），推送 `v0.2.1` tag 触发 Release 流水线，构建并发布 macOS（aarch64 / x64）与 Windows（x64）安装包。
+    - [x] 发布 `v0.2.1`：版本号统一升级至 `0.2.1`（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json`，提交 `8a46115`），推送 `v0.2.1` tag 触发 Release 流水线并成功发布（run `50217450726`）：6 个产物均已上传（`Fox_0.2.1_aarch64.dmg` · `Fox_0.2.1_x64.dmg` · `Fox_0.2.1_x64-setup.exe` · `Fox_0.2.1_x64_en-US.msi` · `Fox_aarch64.app.tar.gz` · `Fox_x64.app.tar.gz`）；`main` 的 CI 四门禁同步全绿（run `50217447683`）。
     - [ ] （可选 / 外部依赖）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布免 `xattr` 命令提示的正式公证版 macOS 安装包 — 2026-12-18 核对：仓库 Secrets 未配置 Apple 凭据，本机 `security find-identity` 亦无 Developer ID 身份，`v0.2.1` 按流水线降级策略输出未签名产物并附带 `xattr` 提示（与 `v0.2.0` 一致）。
 
 ---
@@ -277,7 +278,7 @@
   - [x] `ChatPanel` 顶栏：mascot 槽位改为 `min-w-0 flex-1 overflow-hidden`；`fox-chat-header` 作为 inline-size 容器，窄分栏（≤460px）先折叠模型徽章、再折叠阅读进度与状态文字，彻底消除与「导出 / 清空 / 主题 / 设置」图标的重叠（`src/components/ChatPanel.tsx` · `FoxMascot.tsx` · `src/index.css`）。
   - [x] `MarkdownReader` 顶栏：标题行独立为 `min-w-0 overflow-hidden`（最近文档下拉菜单仍挂在外部 `relative` 容器，不被裁剪）；`fox-reader-header` 容器查询在窄阅读区隐藏已读徽章 / 文字标签 / 计数并将编辑开关收为图标，右侧操作组允许收缩（`src/components/MarkdownReader.tsx` · `src/index.css`）。
   - [x] `390×844` 移动端：`<768px` 改为「对话 / 阅读」底部标签单栏切换（默认阅读，工作区侧栏在移动端隐藏），桌面仍按 `splitRatio` 双栏；`RemoteImageGate` 操作按钮 `flex-wrap` + `whitespace-nowrap`，不再单字竖排（`src/App.tsx` · `src/components/RemoteImageGate.tsx`）。
-  - [x] 发布 `v0.2.1`：版本号统一升级至 `0.2.1`（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json`），推送 `v0.2.1` tag 触发 Release 流水线，构建并发布 macOS（aarch64 / x64）与 Windows（x64）安装包。
+  - [x] 发布 `v0.2.1`：版本号统一升级至 `0.2.1`（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json`，提交 `8a46115`），推送 `v0.2.1` tag 触发 Release 流水线并成功发布（run `50217450726`）：6 个产物均已上传（`Fox_0.2.1_aarch64.dmg` · `Fox_0.2.1_x64.dmg` · `Fox_0.2.1_x64-setup.exe` · `Fox_0.2.1_x64_en-US.msi` · `Fox_aarch64.app.tar.gz` · `Fox_x64.app.tar.gz`）；`main` 的 CI 四门禁同步全绿（run `50217447683`）。
   - [ ] （可选 / 外部依赖）按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 在 GitHub Repository Secrets 配置 Apple Developer ID 证书与 App Store Connect API Key，发布正式公证版 macOS 安装包 — 2026-12-18 核对：仓库 Secrets 未配置 Apple 凭据、本机无 Developer ID 身份，`v0.2.1` 以未签名产物发布（与 `v0.2.0` 一致，附 `xattr` 提示）。
 - **验收结果**：真实 Chromium 窄屏截图复核（1280×800 + 工作区/编辑/55% 分栏、1280×800 + 35% 聊天分栏、390×844）3 项均无重叠、无横向滚动、按钮单行；`npm test` **27/27**、新增 `npm run e2e` **8/8**（3 个布局场景）、`npm run build` 与 `npm run build:budget` 通过（入口 105.4 KB gz / 首屏 271.7 KB gz / 全部 1681.7 KB gz）。
 - **预估**：1 天　**依赖**：顺序 7（仅正式公证部分）

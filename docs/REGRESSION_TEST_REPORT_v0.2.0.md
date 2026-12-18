@@ -138,5 +138,49 @@
 - ✅ CI 四门禁（`frontend` / `rust` / `e2e` / `tauri-package-check`）+ 包体积 gzip 预算门禁
 - ✅ README / README_EN / 本报告 / `docs/TODO.md` 与当前实现对齐（Task 23）
 - ✅ P2 三项窄屏布局问题已修复并通过真实 Chromium 回归（Task 15 的布局部分，2026-12-17）
-- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）需最新代码部署线上后招募 5～10 名用户；顺序 8（Task 15 剩余部分 · 正式公证发布 v0.2.1）依赖顺序 7，且正式公证需在 GitHub Secrets 配置 Apple Developer 凭据。#1～#5 全部修复后的效果同样**待线上重新部署**后复核。
+- ✅ `v0.2.1` 已发布（2026-12-18，tag `v0.2.1` → 提交 `8a46115`）：Release 流水线三平台构建成功并发布 6 个安装产物；因仓库未配置 Apple Secrets，按降级策略输出未签名产物并附 `xattr` 提示
+- ⏳ **仍待外部条件**：`docs/TODO.md` 顺序 7（Task 14 · 9.4 用户验证访谈）需先将最新 `dist/` 重新部署至 `https://foxai.app.tc/`（当前线上构建仍为 Task 15 之前的版本），再招募 5～10 名真实用户完成访谈；`v0.2.1` 的 macOS 正式公证版需在 GitHub Secrets 配置 Apple Developer 凭据（见第六节）。
+
+---
+
+## 六、v0.2.1 发布、线上部署核对与验证材料预演（2026-12-18）
+
+### 6.1 v0.2.1 发布结果
+
+- **版本与提交**：`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json` 统一升级至 `0.2.1`（提交 `8a46115`），推送 tag `v0.2.1` 触发 `Release - Cross-Platform Build & Publish`。
+- **流水线结果**：`Test & Typecheck` → `Create Draft Release` → 三平台构建（macOS Apple Silicon aarch64、macOS Intel x64、Windows x64）→ `Publish GitHub Release` 全部成功（run `50217450726`）；`main` 上的 `CI - Quality & Build Verification` 四个 job（frontend / rust / e2e / tauri-package-check）同样全部通过（run `50217447683`）。
+- **Release 产物**（[v0.2.1](https://github.com/yourwayai/fox/releases/tag/v0.2.1)，6 个均已上传）：
+  - `Fox_0.2.1_aarch64.dmg`（11.45 MB）· `Fox_0.2.1_x64.dmg`（11.60 MB）
+  - `Fox_0.2.1_x64-setup.exe`（8.29 MB）· `Fox_0.2.1_x64_en-US.msi`（10.11 MB）
+  - `Fox_aarch64.app.tar.gz`（10.70 MB）· `Fox_x64.app.tar.gz`（10.87 MB）
+- **签名状态**：仓库 Actions Secrets 为空、本机亦无 Developer ID 身份，按流水线降级策略发布未签名产物并在 Release 说明中附 `xattr -cr /Applications/Fox.app` 提示（与 `v0.2.0` 一致）。正式公证版仍需按 [APPLE_NOTARIZATION.md](APPLE_NOTARIZATION.md) 配置 Apple 凭据后重新发版。
+
+### 6.2 线上站点 `https://foxai.app.tc/` 部署核对
+
+| 检查项 | 结果 |
+| :--- | :--- |
+| 可用性 | HTTP 200（CloudFront + AWS Amplify：`x-amplify-cache: Miss`、HSTS / `nosniff` 头正常） |
+| 线上入口构建 | `assets/index-Weh8C1lO.js`（377,883 bytes），vendor 拆包 hash 与本地一致（`vendor-katex-C4rb78br.js` / `vendor-markdown-DbkTYI8m.js` / `vendor-prism-C259BPV0.js` / `vendor-dompurify-OCMfzXPk.js`），说明已包含 Task 22 的 vendor 拆包 |
+| 是否包含 Task 15 布局修复 | ❌ 否 — 线上入口中 `data-fox-mobile-pane` / `fox-chat-header` / `fox-reader-header` 标记均为 0 处，落后本地 `main`（`index-CBiCZSz2.js`）一个前端提交 |
+| 部署权限 | 本机可用 AWS 账号（`357568621058`）下 Amplify App 为空、无 CloudFront 分发、无 fox 相关 S3 桶；仓库也无 Web 部署 workflow，无法代为部署 |
+
+> **结论**：需站点管理员将最新 `dist/`（`npm run build` 产物，已通过 `build:budget`）重新部署至 AWS Amplify（或配置仓库自动构建），线上才会包含 #1～#5 的全部修复。
+
+### 6.3 验证材料内部预演（非外部用户数据）
+
+为确认 9.4 节验证样本 [USER_VALIDATION_SAMPLE.md](USER_VALIDATION_SAMPLE.md) 在最新生产构建上可正常使用，使用 `dist/` 静态服务 + 真实 Chromium 在 `1440×900` 与 `390×844` 两个视口完成一次内部走查（**不等同于 Task 14 的外部用户访谈**）：
+
+| 检查项 | 实测结果 |
+| :--- | :--- |
+| 渲染完整性 | KaTeX 公式节点 **8** 个 · Mermaid 架构图 SVG **1** 个 · 代码块 1 个（73 个高亮 token）· 标题 6 个 ✅ |
+| 代码块对比度（#1 修复验证） | 普通文字 13.39:1；高亮 token 最低 **6.37:1**（阈值 ≥ 4.5:1）✅ |
+| 外链图片防信标 | `example.com` 示例图 **0 个 `<img>` 挂载、0 次外部请求**，占位卡片正常显示 ✅ |
+| 划选工具条（#2 修复验证） | 6 个按钮（解释 / 类比 / 推导 / 审查 / 加入提问 / 修改建议）同一行（top=522），整体 467×38，完全在视口内 ✅ |
+| 移动端 `390×844`（#5 修复验证） | 阅读单栏显示、对话隐藏；`scrollWidth = 390` 无横向滚动；底部「对话 / 阅读」Tab 可切换；「加载此图」按钮高 26px、`white-space: nowrap` ✅ |
+| 稳定性 | 0 `pageerror` · 0 `console.error` · 0 外部网络请求 · 0 `alert` 弹窗 ✅ |
+
+### 6.4 仍待外部条件
+
+- **Task 14（9.4 用户验证访谈）**：① 将最新 `dist/` 部署至 `https://foxai.app.tc/`；② 按 [USER_VALIDATION_9.4.md](USER_VALIDATION_9.4.md) 招募 5～10 名真实目标用户完成 5 项任务卡与 6 维问卷，并回填汇总评分表（本报告未代填任何虚构用户数据）。
+- **macOS 正式公证发布**：在 GitHub Repository Secrets 配置 `APPLE_CERTIFICATE` / `APPLE_API_KEY` 等凭据后重新发版。
 
