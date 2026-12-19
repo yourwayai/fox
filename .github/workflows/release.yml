@@ -41,6 +41,46 @@ jobs:
             exit 1
           fi
 
+      # Signing is the only step that needs the private key, and the real build
+      # only reaches it after ~20 minutes. Validate the key/password pair up
+      # front so a bad secret fails in seconds with the CLI's own message.
+      - name: Verify updater signing key can sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -f "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            KEY="$(tr -d '\r' < "$TAURI_SIGNING_PRIVATE_KEY" | sed -e 's/[[:space:]]*$//')"
+          else
+            KEY="$(printf '%s' "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '\r' | sed -e 's/[[:space:]]*$//')"
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is empty after trimming whitespace."
+            exit 1
+          fi
+          payload="$(mktemp)"
+          trap 'rm -f "$payload" "$payload.sig"' EXIT
+          printf 'fox updater signing key check\n' > "$payload"
+          # The key file must not end with a newline; minisign rejects trailing
+          # whitespace (Invalid symbol 10). Normalize before validating.
+          # `npx tauri signer sign` also reads TAURI_SIGNING_PRIVATE_KEY from the
+          # environment; unset it for the child so -k does not conflict.
+          if ! sign_output=$(
+            env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+              npx tauri signer sign \
+              -k "$KEY" \
+              -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" \
+              "$payload" 2>&1
+          ); then
+            echo "::error::Updater signing key check failed: ${sign_output//$'\n'/ }"
+            exit 1
+          fi
+          if [ ! -s "$payload.sig" ]; then
+            echo "::error::Updater signing key check produced no signature."
+            exit 1
+          fi
+
       - name: Run Automated Test Suite
         run: npm test
 
@@ -170,6 +210,34 @@ jobs:
       - name: Install Frontend Dependencies
         run: npm ci
 
+      # GitHub secrets are often pasted with a trailing newline, and minisign
+      # fails on it ("Invalid symbol 10"). Normalize once per build job and hand
+      # the CLI a path to the exact bytes instead of the raw secret.
+      - name: Normalize updater signing key
+        shell: bash
+        env:
+          RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -f "$RAW_KEY" ]; then
+            KEY="$(tr -d '\r' < "$RAW_KEY" | sed -e 's/[[:space:]]*$//')"
+          else
+            KEY="$(printf '%s' "$RAW_KEY" | tr -d '\r' | sed -e 's/[[:space:]]*$//')"
+          fi
+          if [ -z "$KEY" ]; then
+            echo "::error::Updater signing key is empty after trimming whitespace."
+            exit 1
+          fi
+          umask 077
+          key_file="$RUNNER_TEMP/fox-updater.key"
+          printf '%s' "$KEY" > "$key_file"
+          if command -v cygpath >/dev/null 2>&1; then
+            key_path="$(cygpath -w "$key_file")"
+          else
+            key_path="$key_file"
+          fi
+          echo "TAURI_SIGNING_PRIVATE_KEY=$key_path" >> "$GITHUB_ENV"
+
       - name: Prepare Apple Signing & Notarization Credentials
         id: apple_credentials
         if: runner.os == 'macOS'
@@ -218,7 +286,6 @@ jobs:
           APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
@@ -234,7 +301,6 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
@@ -257,14 +323,12 @@ jobs:
           APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: Build Unsigned macOS App (Artifact-only Dispatch)
         if: needs.create-release.outputs.release_id == '' && runner.os == 'macOS' && env.APPLE_SIGNING_ENABLED != 'true'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 

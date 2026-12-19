@@ -1281,6 +1281,14 @@ ${'后续内容 '.repeat(100)}
         /max-parallel:\s*1/.test(release),
         'latest.json is read-modify-write; the build matrix must be serialized'
       );
+      assert.ok(
+        release.includes('Normalize updater signing key'),
+        'the build job must normalize secrets before handing them to the CLI'
+      );
+      assert.ok(
+        release.includes('TAURI_SIGNING_PRIVATE_KEY=$key_path'),
+        'the build must receive a normalized key file instead of the raw secret'
+      );
       assert.ok(release.includes("grep -qx 'latest.json'"), 'publishing must verify latest.json exists');
 
       const ui = read(path.join('src', 'components', 'UpdatePrompt.tsx'));

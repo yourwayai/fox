@@ -58,6 +58,8 @@ Fox 使用 **Tauri Updater v2**，通过 GitHub Releases 的 `latest.json` 分�
 
 > 手动触发 workflow（artifact-only）同样会经过签名密钥检查；没有私钥时请使用本地 `npm run tauri:build:unsigned`。
 
+> 工作流会自动去掉私钥末尾的换行/CR（minisign 对行尾空白敏感，会报 `Invalid symbol 10`），并把规范化后的密钥文件路径传给 CLI。若预检仍失败，优先检查：Secret 是否为**私钥全文**（不是公钥、不是文件路径）、口令是否正确。
+
 ### 首次启用（bootstrap）
 
 自动更新只对**包含 updater 代码的版本**生效。已经在使用的 `v0.2.1` 没有 updater，无法自动升级到 `v0.2.2`：
