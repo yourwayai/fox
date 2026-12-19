@@ -293,7 +293,12 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           releaseBody: |
-            包含问题修复与体验优化，完整说明见 GitHub Release 页面。
+            ### v0.2.5 更新内容
+
+            - 新增中英双语界面：在「设置 → 外观与隐私 → 界面语言」中切换「中文 / English」，整页界面（含弹窗、提示、划选指令预设与示例文档）即时切换并持久化
+            - 英文模式下 AI 提示词脚手架、系统指令与错误提示同步切换为英文
+            - 修复 Bundle 体积校验器对入口 chunk 重复计入 eager 预算的问题
+            - 其他稳定性改进与文档更新
           args: ${{ matrix.args }}
 
       - name: Build Unsigned macOS App & Upload to Release
@@ -308,7 +313,12 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           releaseBody: |
-            包含问题修复与体验优化，完整说明见 GitHub Release 页面。
+            ### v0.2.5 更新内容
+
+            - 新增中英双语界面：在「设置 → 外观与隐私 → 界面语言」中切换「中文 / English」，整页界面（含弹窗、提示、划选指令预设与示例文档）即时切换并持久化
+            - 英文模式下 AI 提示词脚手架、系统指令与错误提示同步切换为英文
+            - 修复 Bundle 体积校验器对入口 chunk 重复计入 eager 预算的问题
+            - 其他稳定性改进与文档更新
           args: ${{ matrix.args }}
 
       - name: Build Tauri App (Artifact-only Dispatch)
