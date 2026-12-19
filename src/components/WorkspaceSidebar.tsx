@@ -241,7 +241,7 @@ export const WorkspaceSidebar: React.FC = () => {
     <aside className="w-64 h-full flex-shrink-0 flex flex-col bg-[#F5F5F3] dark:bg-[#131316] border-r border-neutral-200 dark:border-neutral-800 select-none transition-colors duration-150">
       {/* Top Bar (with macOS traffic-light safe offset in Tauri Overlay titlebar) */}
       <div
-        data-tauri-drag-region
+        data-tauri-drag-region="deep"
         className={`h-12 ${
           isTauriApp() ? 'pl-20 pr-2' : 'px-3'
         } border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between flex-shrink-0 bg-white/60 dark:bg-[#131316]/80 backdrop-blur-sm`}

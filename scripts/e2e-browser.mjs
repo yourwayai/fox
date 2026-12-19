@@ -799,6 +799,57 @@ async function scenarioSpecAlignment(browser, baseUrl) {
   }
 }
 
+/// Scenario — Mouse drag: splitter resizing + reader text selection -----------
+
+async function scenarioMouseDrag(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'mouse-drag', { width: 1440, height: 900 }
+  );
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+
+    const chatWidth = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-fox-mobile-pane="chat"]');
+        return el ? el.getBoundingClientRect().width : 0;
+      });
+
+    const before = await chatWidth();
+    const divider = page.locator('[class*="cursor-col-resize"]').first();
+    const db = await divider.boundingBox();
+    assert.ok(db, 'splitter must be visible at desktop width');
+    await page.mouse.move(db.x + db.width / 2, db.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(db.x + 140, db.y + 120, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(120);
+
+    const after = await chatWidth();
+    assert.ok(
+      after > before + 20,
+      `splitter drag must widen the chat pane (${before}px -> ${after}px)`
+    );
+
+    // Drag-select inside the rendered document. This must keep working even
+    // though the header above uses a deep window drag region.
+    const paragraph = page.locator('.markdown-body p').first();
+    await paragraph.waitFor({ timeout: 10_000 });
+    const pb = await paragraph.boundingBox();
+    assert.ok(pb && pb.width > 40, 'reader paragraph must be visible');
+    const y = pb.y + Math.min(8, pb.height / 2);
+    await page.mouse.move(pb.x + 4, y);
+    await page.mouse.down();
+    await page.mouse.move(pb.x + Math.min(220, pb.width - 6), y, { steps: 12 });
+    await page.mouse.up();
+
+    const selected = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+    assert.ok(selected.trim().length > 0, 'dragging over reader text must create a selection');
+  } finally {
+    await context.close();
+  }
+}
+
 // Runner -----------------------------------------------------------------------
 
 async function main() {
@@ -833,6 +884,7 @@ async function main() {
     ['Chat header layout: narrow pane keeps mascot/status clear of action icons', scenarioChatHeaderLayout],
     ['Reader header layout: narrow pane keeps title and edit toggle clear of actions', scenarioReaderHeaderLayout],
     ['Mobile tab layout: single-pane 对话/阅读 switch and one-line image gate buttons', scenarioMobileTabLayout],
+    ['Mouse drag: splitter resize and reader text selection', scenarioMouseDrag],
     ['Spec alignment: HTTPS rule, fee hint, trimmed history notice and stop marker', scenarioSpecAlignment],
   ];
 

@@ -55,6 +55,7 @@ export const FoxMascot: React.FC<FoxMascotProps> = memo(
 
     return (
       <div
+        data-tauri-drag-region="false"
         onClick={onClick}
         title="点击快速聚焦提问框"
         className={`group flex items-center gap-2.5 min-w-0 cursor-pointer select-none transition-all ${className}`}

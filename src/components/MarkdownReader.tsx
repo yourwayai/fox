@@ -753,7 +753,7 @@ export const MarkdownReader: React.FC = () => {
 
       {/* Top Header */}
       <div
-        data-tauri-drag-region
+        data-tauri-drag-region="deep"
         className="fox-reader-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-6 flex items-center justify-between gap-2 bg-white/80 dark:bg-[#141416]/80 backdrop-blur-sm z-20 flex-shrink-0 select-none"
       >
         {/* Document Switcher Dropdown. The outer wrapper stays relative so the
@@ -813,7 +813,10 @@ export const MarkdownReader: React.FC = () => {
 
           {/* Recent Docs Dropdown Menu */}
           {isDocDropdownOpen && (
-            <div className="doc-dropdown absolute left-0 top-10 w-72 bg-white dark:bg-[#1C1C20] rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 py-2 z-50 fox-pop-in select-none">
+            <div
+              data-tauri-drag-region="false"
+              className="doc-dropdown absolute left-0 top-10 w-72 bg-white dark:bg-[#1C1C20] rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 py-2 z-50 fox-pop-in select-none"
+            >
               <div className="px-3 py-1.5 text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 flex items-center gap-1 border-b border-neutral-100 dark:border-neutral-800">
                 <Clock className="w-3.5 h-3.5" />
                 <span>最近阅读的文档 ({recentDocs.length})</span>

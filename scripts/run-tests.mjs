@@ -1322,6 +1322,8 @@ ${'后续内容 '.repeat(100)}
       const app = read(path.join('src', 'App.tsx'));
       const chat = read(path.join('src', 'components', 'ChatPanel.tsx'));
       const reader = read(path.join('src', 'components', 'MarkdownReader.tsx'));
+      const sidebar = read(path.join('src', 'components', 'WorkspaceSidebar.tsx'));
+      const mascot = read(path.join('src', 'components', 'FoxMascot.tsx'));
       const gate = read(path.join('src', 'components', 'RemoteImageGate.tsx'));
       const e2e = read(path.join('scripts', 'e2e-browser.mjs'));
 
@@ -1338,6 +1340,28 @@ ${'后续内容 '.repeat(100)}
       assert.ok(reader.includes('fox-reader-action-label') && reader.includes('fox-reader-count-badge'));
       assert.ok(reader.includes('min-w-0 overflow-hidden'), 'title row must be isolated from the dropdown menu');
       assert.ok(reader.includes('relative min-w-0 flex-1'), 'dropdown wrapper must stay positioned');
+
+      // Window drag: bare data-tauri-drag-region only fires when the exact
+      // header element is the event target. "deep" lets text/icons inside the
+      // header start a window drag while buttons/links still block it.
+      for (const [name, src] of [
+        ['ChatPanel', chat],
+        ['MarkdownReader', reader],
+        ['WorkspaceSidebar', sidebar],
+      ]) {
+        assert.ok(
+          src.includes('data-tauri-drag-region="deep"'),
+          `${name} header must use a deep window drag region`
+        );
+      }
+      assert.ok(
+        mascot.includes('data-tauri-drag-region="false"'),
+        'mascot click must not be swallowed by the deep drag region'
+      );
+      assert.ok(
+        reader.includes('data-tauri-drag-region="false"'),
+        'document dropdown must not start a window drag'
+      );
 
       assert.ok(app.includes('data-fox-mobile-pane="chat"') && app.includes('data-fox-mobile-pane="reader"'));
       assert.ok(app.includes('移动端视图切换') && app.includes("setMobilePane('chat')"));
@@ -1363,6 +1387,7 @@ ${'后续内容 '.repeat(100)}
         'Chat header layout',
         'Reader header layout',
         'Mobile tab layout',
+        'Mouse drag',
       ]) {
         assert.ok(e2e.includes(scenario), `E2E suite must cover: ${scenario}`);
       }

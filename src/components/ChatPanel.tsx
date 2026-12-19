@@ -584,7 +584,7 @@ export const ChatPanel: React.FC = () => {
     <div className="flex flex-col w-full min-w-0 h-full bg-[#FBFBFA] dark:bg-[#111113] border-r border-neutral-200 dark:border-neutral-800 select-text transition-colors duration-150">
       {/* Top Header */}
       <div
-        data-tauri-drag-region
+        data-tauri-drag-region="deep"
         className={`fox-chat-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-4 ${
           isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-3 sm:pl-4'
         } flex items-center justify-between gap-2 bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
