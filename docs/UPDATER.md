@@ -3,6 +3,8 @@
 Fox 使用 **Tauri Updater v2**，通过 GitHub Releases 的 `latest.json` 分发更新。更新包使用 minisign 签名，客户端在安装前用 `src-tauri/tauri.conf.json` 中的公钥校验，签名不匹配的包不会被安装。
 
 > 本项目**不做 Apple Developer 签名与公证**。自动更新与 Apple 公证是两套独立机制：前者校验更新包，后者影响 macOS Gatekeeper 首次打开体验。
+>
+> 完整发版操作清单见 [RELEASE_SOP.md](RELEASE_SOP.md)。
 
 ## 仓库里有什么、没有什么
 

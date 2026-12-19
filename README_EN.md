@@ -148,6 +148,7 @@ npm run build:budget # gzip size budget check after a production build
 - [Bundle Size Budget](docs/BUNDLE_BUDGET.md) — gzip baseline and budget for entry / vendor / lazily loaded Mermaid chunks
 - [macOS Signing & Notarization Guide](docs/APPLE_NOTARIZATION.md) — Developer ID & `notarytool` setup guide
 - [Auto-Update Guide](docs/UPDATER.md) — Tauri Updater, GitHub Releases feed and signing-key management (Chinese)
+- [Release SOP](docs/RELEASE_SOP.md) — version bump, tagging, builds, artifact checks and rollback (Chinese)
 
 <br>
 

@@ -1289,6 +1289,10 @@ ${'后续内容 '.repeat(100)}
         release.includes('TAURI_SIGNING_PRIVATE_KEY=$key_path'),
         'the build must receive a normalized key file instead of the raw secret'
       );
+      assert.ok(
+        fs.existsSync(path.join(root, 'docs', 'RELEASE_SOP.md')),
+        'the release SOP must be documented'
+      );
       assert.ok(release.includes("grep -qx 'latest.json'"), 'publishing must verify latest.json exists');
 
       const ui = read(path.join('src', 'components', 'UpdatePrompt.tsx'));

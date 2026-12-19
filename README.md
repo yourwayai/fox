@@ -148,6 +148,7 @@ npm run build:budget # 生产构建后的 gzip 体积预算校验
 - [生产包体积基线与预算](docs/BUNDLE_BUDGET.md) — 首屏 / vendor / Mermaid 懒加载 chunk 的 gzip 基线与门禁预算
 - [macOS 签名与公证指南](docs/APPLE_NOTARIZATION.md) — Developer ID 证书与 `notarytool` 自动化公证配置说明
 - [自动更新配置与发布指南](docs/UPDATER.md) — Tauri Updater、GitHub Releases 通道与签名密钥管理
+- [发版 SOP](docs/RELEASE_SOP.md) — 版本号、标签、三平台构建、产物核对与回滚
 
 <br>
 
