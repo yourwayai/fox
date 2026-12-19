@@ -20,7 +20,8 @@
     "notarize:macos": "node scripts/notarize-macos.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "tauri:build:unsigned": "tauri build --config src-tauri/tauri.no-updater.conf.json"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.5",
@@ -28,6 +29,8 @@
     "@tauri-apps/plugin-fs": "^2.7.1",
     "@tauri-apps/plugin-http": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "@types/katex": "^0.16.8",
     "@types/prismjs": "^1.26.6",
     "clsx": "^2.1.1",

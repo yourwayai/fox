@@ -11,6 +11,8 @@
     "dialog:default",
     "fs:default",
     "fs:allow-stat",
-    "http:default"
+    "http:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

@@ -28,3 +28,5 @@ tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-http = "2"
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"

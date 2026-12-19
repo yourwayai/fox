@@ -34,3 +34,6 @@ src-tauri/.cargo/
 *.so
 *.a
 
+# Updater signing keys must never be committed (GitHub Secrets only)
+*.key
+*.pem

@@ -112,12 +112,13 @@ npm run dev
 
 ```bash
 npm run tauri:dev      # development
-npm run tauri:build    # production bundle
-npm run bundle:dmg     # package production macOS .dmg installer
+npm run tauri:build    # production bundle (needs TAURI_SIGNING_PRIVATE_KEY for updater signing)
+npm run tauri:build:unsigned # local/CI bundle without updater signing
+npm run bundle:dmg     # package a built macOS .dmg (run tauri:build or tauri:build:unsigned first)
 npm run notarize:macos # sign & notarize macOS app/DMG via xcrun notarytool
 ```
 
-**Tests** — 28 unit/contract cases (`npm test`), 9 real-Chromium browser scenarios (`npm run e2e`), and 6 Rust backend tests (`npm run test:rust`) covering TOC parsing, doc IDs, viewport extraction, storage adapters (including real IndexedDB writes and delete cleanup), shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, external-edit conflict protection and atomic writes, Mermaid SVG sanitization, notarization credential redaction, bundle size budget, CI gate contracts, budget-trimmed history, request timeouts / error classification / HTTPS validation, and narrow-pane / 390px mobile layout regressions:
+**Tests** — 29 unit/contract cases (`npm test`), 9 real-Chromium browser scenarios (`npm run e2e`), and 6 Rust backend tests (`npm run test:rust`) covering TOC parsing, doc IDs, viewport extraction, storage adapters (including real IndexedDB writes and delete cleanup), shortcuts, image beacon safety, custom prompt presets, Keychain contract, release manifest parity, workspace folder tree indexing, Markdown Diff/Patch, external-edit conflict protection and atomic writes, Mermaid SVG sanitization, notarization credential redaction, updater signing / release-feed contracts, bundle size budget, CI gate contracts, budget-trimmed history, request timeouts / error classification / HTTPS validation, and narrow-pane / 390px mobile layout regressions:
 
 ```bash
 npm test             # unit / contract cases
@@ -146,6 +147,7 @@ npm run build:budget # gzip size budget check after a production build
 - [Todo List & Roadmap](docs/TODO.md) — Phase milestones and detailed task checklist
 - [Bundle Size Budget](docs/BUNDLE_BUDGET.md) — gzip baseline and budget for entry / vendor / lazily loaded Mermaid chunks
 - [macOS Signing & Notarization Guide](docs/APPLE_NOTARIZATION.md) — Developer ID & `notarytool` setup guide
+- [Auto-Update Guide](docs/UPDATER.md) — Tauri Updater, GitHub Releases feed and signing-key management (Chinese)
 
 <br>
 

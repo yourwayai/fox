@@ -30,6 +30,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The updater refuses to build artifacts without the private key, so fail
+      # fast with an actionable message instead of breaking mid-release.
+      - name: Verify updater signing key is configured
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not configured. Add TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD as repository secrets before running this workflow."
+            exit 1
+          fi
+
       - name: Run Automated Test Suite
         run: npm test
 
@@ -112,6 +123,10 @@ jobs:
     if: always() && needs.verify.result == 'success' && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
     strategy:
       fail-fast: false
+      # latest.json is a read-modify-write release asset: each job merges its own
+      # platform into the existing manifest. Serializing the matrix prevents two
+      # jobs from overwriting each other's platform entry.
+      max-parallel: 1
       matrix:
         include:
           - label: macOS Apple Silicon (aarch64)
@@ -203,8 +218,15 @@ jobs:
           APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ needs.create-release.outputs.tag_name }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          releaseBody: |
+            包含问题修复与体验优化，完整说明见 GitHub Release 页面。
           args: ${{ matrix.args }}
 
       - name: Build Unsigned macOS App & Upload to Release
@@ -212,8 +234,15 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ needs.create-release.outputs.tag_name }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          releaseBody: |
+            包含问题修复与体验优化，完整说明见 GitHub Release 页面。
           args: ${{ matrix.args }}
 
       - name: Build Tauri App (Artifact-only Dispatch)
@@ -228,10 +257,15 @@ jobs:
           APPLE_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_ID || '' }}
           APPLE_PASSWORD: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ steps.apple_credentials.outputs.notary_auth_mode == 'apple-id' && secrets.APPLE_TEAM_ID || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: Build Unsigned macOS App (Artifact-only Dispatch)
         if: needs.create-release.outputs.release_id == '' && runner.os == 'macOS' && env.APPLE_SIGNING_ENABLED != 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: Verify macOS Signature & Notarization Ticket
@@ -262,6 +296,17 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') && needs.create-release.outputs.release_id != ''
     runs-on: ubuntu-latest
     steps:
+      # Guard the updater feed: never publish a release whose latest.json is
+      # missing, otherwise installed clients would silently stop updating.
+      - name: Verify latest.json is attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release view "${{ needs.create-release.outputs.tag_name }}" \
+            --repo "${{ github.repository }}" \
+            --json assets --jq '.assets[].name' | grep -qx 'latest.json'
+
       - name: Publish Draft Release
         uses: actions/github-script@v7
         with:

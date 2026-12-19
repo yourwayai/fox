@@ -132,7 +132,9 @@ jobs:
         run: npm ci
 
       - name: Build Tauri app and DMG (unsigned)
-        run: npm run tauri build
+        # Updater artifacts need the minisign private key (release workflow only);
+        # this gate exercises the regular desktop bundle instead.
+        run: npm run tauri:build:unsigned
 
       - name: Verify bundle artifacts exist
         run: |

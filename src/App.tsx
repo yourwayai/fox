@@ -6,6 +6,7 @@ import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { SettingsModal } from './components/SettingsModal';
 import { DomainConfirmModal } from './components/DomainConfirmModal';
 import { DiffPatchModal } from './components/DiffPatchModal';
+import { UpdatePrompt } from './components/UpdatePrompt';
 import { useAppStore } from './store/useAppStore';
 import { isTauriApp, readMarkdownFileFromPath } from './utils/tauriBridge';
 import { computeContentHash, buildDocumentId } from './utils/contextExtractor';
@@ -274,10 +275,11 @@ export const App: React.FC = () => {
         </button>
       </nav>
 
-      {/* Settings Modal, Privacy Domain Confirm Modal & AI Diff Patch Modal */}
+      {/* Settings, privacy domain confirm, AI diff patch and auto-update prompts */}
       <SettingsModal />
       <DomainConfirmModal />
       <DiffPatchModal />
+      <UpdatePrompt />
     </div>
   );
 };

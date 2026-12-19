@@ -1199,7 +1199,15 @@ ${'后续内容 '.repeat(100)}
       }
 
       // Desktop packaging verification with artifact existence check
-      assert.ok(ci.includes('npm run tauri build'), 'CI must build the Tauri desktop bundle');
+      assert.ok(
+        ci.includes('npm run tauri:build:unsigned'),
+        'CI must build the Tauri desktop bundle (without updater signing artifacts)'
+      );
+      assert.equal(
+        typeof pkg.scripts['tauri:build:unsigned'],
+        'string',
+        'tauri:build:unsigned npm script must exist'
+      );
       assert.ok(ci.includes('bundle/macos/Fox.app'), 'CI must assert the macOS .app exists');
       assert.ok(/bundle\/dmg\/\*\.dmg/.test(ci), 'CI must assert a .dmg artifact exists');
       assert.ok(ci.includes('Upload bundle artifacts'), 'CI must upload the verified bundle artifacts');
@@ -1216,6 +1224,82 @@ ${'后续内容 '.repeat(100)}
       // No failing check may be hidden behind continue-on-error / if: always() on the gate steps.
       assert.ok(!/continue-on-error:\s*true/.test(ci), 'CI gates must not use continue-on-error');
       assert.ok(!/if:\s*always\(\)/.test(ci), 'CI gates must not be bypassed with if: always()');
+    });
+
+    // Test 25: Tauri updater contract (signed GitHub Releases feed)
+    await test('Updater: signed GitHub Releases feed, permissions and quiet prompt are wired', () => {
+      const root = process.cwd();
+      const read = (p) => fs.readFileSync(path.join(root, p), 'utf-8');
+      const pubkey =
+        'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBFODVCRjIzQUQxRjBCMTQKUldRVUN4K3RJNytGRHBFSjdSNVdxenBzUi9XWXRmTy9kckdZa0s2dVFwUUFVYTVVaG02QThlNXIK';
+
+      const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+      assert.equal(conf.bundle.createUpdaterArtifacts, true, 'bundle must emit updater artifacts');
+      assert.deepEqual(
+        conf.plugins?.updater?.endpoints,
+        ['https://github.com/yourwayai/fox/releases/latest/download/latest.json'],
+        'updater must read the GitHub Releases manifest'
+      );
+      assert.equal(conf.plugins?.updater?.pubkey, pubkey, 'updater must pin the minisign public key');
+      assert.equal(conf.plugins?.updater?.windows?.installMode, 'passive');
+
+      const caps = JSON.parse(read('src-tauri/capabilities/default.json'));
+      for (const permission of ['updater:default', 'process:allow-restart']) {
+        assert.ok(caps.permissions.includes(permission), `capabilities must grant ${permission}`);
+      }
+
+      const cargo = read('src-tauri/Cargo.toml');
+      assert.match(cargo, /tauri-plugin-updater\s*=\s*"2/, 'Rust updater plugin must be a dependency');
+      assert.match(cargo, /tauri-plugin-process\s*=\s*"2/, 'Rust process plugin must be a dependency');
+      const lib = read('src-tauri/src/lib.rs');
+      assert.ok(lib.includes('tauri_plugin_updater::Builder::new().build()'), 'updater plugin must be registered');
+      assert.ok(lib.includes('tauri_plugin_process::init()'), 'process plugin must be registered');
+
+      const pkg = JSON.parse(read('package.json'));
+      assert.ok(pkg.dependencies['@tauri-apps/plugin-updater'], 'JS updater bindings must be installed');
+      assert.ok(pkg.dependencies['@tauri-apps/plugin-process'], 'JS process bindings must be installed');
+      assert.equal(typeof pkg.scripts['tauri:build:unsigned'], 'string');
+      assert.ok(
+        fs.existsSync(path.join(root, 'src-tauri', 'tauri.no-updater.conf.json')),
+        'unsigned/local builds need a config override that disables updater artifacts'
+      );
+
+      const release = read('.github/workflows/release.yml');
+      assert.ok(
+        release.includes('TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'),
+        'release builds must receive the signing key from secrets'
+      );
+      assert.ok(
+        release.includes(
+          'TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}'
+        ),
+        'release builds must receive the signing key password from secrets'
+      );
+      assert.ok(release.includes('includeUpdaterJson: true'), 'release must generate latest.json');
+      assert.ok(release.includes('updaterJsonPreferNsis: true'), 'Windows updater must use the NSIS package');
+      assert.ok(
+        /max-parallel:\s*1/.test(release),
+        'latest.json is read-modify-write; the build matrix must be serialized'
+      );
+      assert.ok(release.includes("grep -qx 'latest.json'"), 'publishing must verify latest.json exists');
+
+      const ui = read(path.join('src', 'components', 'UpdatePrompt.tsx'));
+      assert.ok(ui.includes('import.meta.env.PROD') && ui.includes('isTauriApp()'), 'checks must stay desktop-production only');
+      assert.ok(ui.includes('check({ timeout: UPDATE_CHECK_TIMEOUT_MS })'), 'checks must use a bounded timeout');
+      assert.ok(ui.includes('downloadAndInstall') && ui.includes('relaunch()'), 'confirming must install and relaunch');
+      assert.ok(ui.includes('console.debug'), 'check failures must be swallowed silently');
+      assert.ok(read(path.join('src', 'App.tsx')).includes('<UpdatePrompt />'), 'the prompt must be mounted');
+
+      // Only the public key may be committed — never the minisign private key.
+      const secretPattern = /minisign secret key|TAURI_SIGNING_PRIVATE_KEY\s*[:=]\s*['"]?[A-Za-z0-9+/=]{40,}/;
+      for (const rel of [
+        'src-tauri/tauri.conf.json',
+        '.github/workflows/release.yml',
+        'src-tauri/Cargo.toml',
+        'package.json',
+      ]) {
+        assert.ok(!secretPattern.test(read(rel)), `${rel} must not contain a private signing key`);
+      }
     });
 
     // Test 26: P2 layout contracts (Task 15)

@@ -112,12 +112,13 @@ npm run dev
 
 ```bash
 npm run tauri:dev      # 开发调试
-npm run tauri:build    # 生产打包
-npm run bundle:dmg     # 生产打包并一键封装 macOS .dmg 磁盘镜像
+npm run tauri:build    # 生产打包（需 TAURI_SIGNING_PRIVATE_KEY，用于自动更新签名）
+npm run tauri:build:unsigned # 本地/CI 免更新签名打包
+npm run bundle:dmg     # 封装已构建的 macOS .dmg（先运行 tauri:build 或 tauri:build:unsigned）
 npm run notarize:macos # macOS Developer ID 签名与 notarytool 公证（需配置证书凭据）
 ```
 
-**测试** — 28 项单元 / 契约用例（`npm test`）、9 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、Bundle 体积预算、CI 门禁契约、历史预算裁剪与请求超时 / 错误分类 / HTTPS 校验，以及窄分栏顶栏与 390px 移动端布局：
+**测试** — 29 项单元 / 契约用例（`npm test`）、9 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、自动更新签名 / 发布通道契约、Bundle 体积预算、CI 门禁契约、历史预算裁剪与请求超时 / 错误分类 / HTTPS 校验，以及窄分栏顶栏与 390px 移动端布局：
 
 ```bash
 npm test            # 单元 / 契约用例
@@ -146,6 +147,7 @@ npm run build:budget # 生产构建后的 gzip 体积预算校验
 - [任务清单与演进规划](docs/TODO.md) — 阶段里程碑与详细待办清单 (Todo List)
 - [生产包体积基线与预算](docs/BUNDLE_BUDGET.md) — 首屏 / vendor / Mermaid 懒加载 chunk 的 gzip 基线与门禁预算
 - [macOS 签名与公证指南](docs/APPLE_NOTARIZATION.md) — Developer ID 证书与 `notarytool` 自动化公证配置说明
+- [自动更新配置与发布指南](docs/UPDATER.md) — Tauri Updater、GitHub Releases 通道与签名密钥管理
 
 <br>
 
