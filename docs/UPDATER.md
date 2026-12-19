@@ -60,6 +60,8 @@ Fox 使用 **Tauri Updater v2**，通过 GitHub Releases 的 `latest.json` 分�
 
 > 工作流会自动去掉私钥末尾的换行/CR（minisign 对行尾空白敏感，会报 `Invalid symbol 10`），并把规范化后的密钥文件路径传给 CLI。若预检仍失败，优先检查：Secret 是否为**私钥全文**（不是公钥、不是文件路径）、口令是否正确。
 
+> 若预检报 `Invalid symbol 37`，说明 Secret 末尾混入了 `%`（常见于把 `%0A` 等 URL 编码换行一起粘贴）。请用 `gh secret set TAURI_SIGNING_PRIVATE_KEY < 私钥文件>` 重设，避免手工复制粘贴。
+
 ### 首次启用（bootstrap）
 
 自动更新只对**包含 updater 代码的版本**生效。已经在使用的 `v0.2.1` 没有 updater，无法自动升级到 `v0.2.2`：
