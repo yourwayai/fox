@@ -13,6 +13,10 @@ export type DocScopeMode = 'full_doc' | 'viewport_section';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+export type Language = 'zh' | 'en';
+
+export type SettingsTab = 'model' | 'actions' | 'general';
+
 export type BuiltinPromptActionType = 'explain' | 'analogy' | 'deep_dive' | 'code_review';
 
 export type PromptActionType = BuiltinPromptActionType | string;

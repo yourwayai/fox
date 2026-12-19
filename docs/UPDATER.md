@@ -29,10 +29,12 @@ Fox 使用 **Tauri Updater v2**，通过 GitHub Releases 的 `latest.json` 分�
 
 ## 发布新版本
 
-1. 同步升级三处版本号（`npm test` 中的版本一致性契约会校验）：
+1. 同步升级五处版本号（`npm test` 中的版本一致性契约会校验）：
    - `package.json`
+   - `package-lock.json`
    - `src-tauri/tauri.conf.json`
-   - `src-tauri/Cargo.toml`（并更新 `Cargo.lock`）
+   - `src-tauri/Cargo.toml`
+   - `src-tauri/Cargo.lock`
 2. 提交后打标签并推送：
 
    ```bash

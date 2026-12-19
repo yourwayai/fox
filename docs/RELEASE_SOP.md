@@ -116,7 +116,7 @@ grep -A1 '^name = "app"' src-tauri/Cargo.lock
 ## 3. 本地自检（提交前）
 
 ```bash
-npm test          # 29 项单元/契约用例，含版本一致性与发布工作流契约
+npm test          # 30 项单元/契约用例，含版本一致性与发布工作流契约
 npm run build     # TypeScript + 生产构建
 ```
 

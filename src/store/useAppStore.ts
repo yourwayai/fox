@@ -8,6 +8,8 @@ import {
   RecentDocumentMeta,
   DocScopeMode,
   ThemeMode,
+  Language,
+  SettingsTab,
   PromptActionType,
   PromptAction,
   WorkspaceNode,
@@ -22,6 +24,7 @@ import {
   isMarkdownFileName,
   shouldIgnoreWorkspaceDir,
 } from '../utils/workspaceTree';
+import { setI18nLanguage, t } from '../i18n';
 import {
   isTauriApp,
   openMarkdownFileNative,
@@ -133,11 +136,15 @@ interface AppState {
   splitRatio: number;
   setSplitRatio: (ratio: number) => void;
   isSettingsOpen: boolean;
-  setIsSettingsOpen: (open: boolean) => void;
+  settingsTab: SettingsTab;
+  setIsSettingsOpen: (open: boolean, tab?: SettingsTab) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
   reduceMotion: boolean;
   setReduceMotion: (reduce: boolean) => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
+  language: Language;
+  setLanguage: (language: Language) => void;
   isTocOpen: boolean;
   setIsTocOpen: (open: boolean) => void;
 
@@ -289,6 +296,7 @@ export const useAppStore = create<AppState>((set, get) => {
   const initialRecentDocs = StorageService.getRecentDocs();
   const initialReduceMotion = StorageService.getReduceMotion();
   const initialTheme = StorageService.getTheme();
+  const initialLanguage = StorageService.getLanguage();
   const initialTocOpen = StorageService.getTocOpen();
   const initialWorkspaceOpen = isTauriApp()
     ? Boolean(StorageService.getWorkspaceRootPath() && StorageService.getWorkspaceOpen())
@@ -296,6 +304,14 @@ export const useAppStore = create<AppState>((set, get) => {
 
   // Apply initial theme immediately to prevent flashing
   applyThemeToDocument(initialTheme);
+  setI18nLanguage(initialLanguage);
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = initialLanguage === 'zh' ? 'zh-CN' : 'en';
+    document.title =
+      initialLanguage === 'en'
+        ? 'Fox · Markdown AI Reading Companion'
+        : 'Fox · Markdown AI 伴读助手';
+  }
 
   if (typeof window !== 'undefined' && window.matchMedia) {
     try {
@@ -558,7 +574,7 @@ export const useAppStore = create<AppState>((set, get) => {
         if (last.role === 'assistant' && last.status === 'streaming') {
           const updated: ChatMessage = {
             ...last,
-            content: last.content || '（已手动停止回答）',
+            content: last.content || t('（已手动停止回答）'),
             status: 'done',
             incomplete: true,
           };
@@ -591,7 +607,7 @@ export const useAppStore = create<AppState>((set, get) => {
         if (customPrompt && !state.draftQuestion) {
           set({ draftQuestion: customPrompt });
         }
-        set({ isSettingsOpen: true });
+        set({ isSettingsOpen: true, settingsTab: 'model' });
         return;
       }
 
@@ -619,9 +635,9 @@ export const useAppStore = create<AppState>((set, get) => {
 
       const finalQuestion =
         rawQuestion ||
-        (effectiveQuote ? '请解释这段内容的核心含义及背景。' : '请总结这篇文档的核心内容。');
+        (effectiveQuote ? t('请解释这段内容的核心含义及背景。') : t('请总结这篇文档的核心内容。'));
 
-      const docName = state.activeDocument?.name || '当前文档';
+      const docName = state.activeDocument?.name || t('当前文档');
       const docContent = state.activeDocument?.content || '';
       const targetDocId = state.activeDocument?.id || 'ephemeral_doc';
 
@@ -735,7 +751,8 @@ export const useAppStore = create<AppState>((set, get) => {
             const updatedAsst: ChatMessage = {
               ...prevAsst,
               content:
-                prevAsst.content || (stopped ? '（已手动停止回答）' : '（未返回内容）'),
+                prevAsst.content ||
+                (stopped ? t('（已手动停止回答）') : t('（未返回内容）')),
               status: 'done',
               ...(stopped ? { incomplete: true } : {}),
             };
@@ -772,7 +789,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     explainSelection: async (quote: SelectionContext) => {
-      await get().sendQuestion('请解释这段内容的核心含义及背景。', {
+      await get().sendQuestion(t('请解释这段内容的核心含义及背景。'), {
         quoteOverride: quote,
       });
     },
@@ -929,13 +946,30 @@ export const useAppStore = create<AppState>((set, get) => {
     splitRatio: 0.38,
     setSplitRatio: (ratio) => set({ splitRatio: ratio }),
     isSettingsOpen: false,
-    setIsSettingsOpen: (open) => set({ isSettingsOpen: open }),
+    settingsTab: 'model',
+    setIsSettingsOpen: (open, tab) =>
+      set(tab ? { isSettingsOpen: open, settingsTab: tab } : { isSettingsOpen: open }),
+    setSettingsTab: (tab) => set({ settingsTab: tab }),
 
     theme: initialTheme,
     setTheme: (theme) => {
       StorageService.saveTheme(theme);
       applyThemeToDocument(theme);
       set({ theme });
+    },
+
+    language: initialLanguage,
+    setLanguage: (language) => {
+      StorageService.saveLanguage(language);
+      setI18nLanguage(language);
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+        document.title =
+          language === 'en'
+            ? 'Fox · Markdown AI Reading Companion'
+            : 'Fox · Markdown AI 伴读助手';
+      }
+      set({ language });
     },
 
     isTocOpen: initialTocOpen,
@@ -973,7 +1007,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!scanned) {
         set({
           isWorkspaceLoading: false,
-          workspaceError: '扫描文件夹失败，请确认目录权限后重试。',
+          workspaceError: t('扫描文件夹失败，请确认目录权限后重试。'),
         });
         return;
       }
@@ -1004,7 +1038,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ isWorkspaceLoading: true, workspaceError: null });
 
       const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || files[0].name;
-      const rootName = firstRel.split('/')[0] || '工作区文件夹';
+      const rootName = firstRel.split('/')[0] || t('工作区文件夹');
 
       const entries: Array<{ relativePath: string; path: string; size?: number }> = [];
       const cacheEntries: Array<{ relativePath: string; file: File }> = [];
@@ -1062,7 +1096,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!scanned) {
         set({
           isWorkspaceLoading: false,
-          workspaceError: '刷新工作区失败，原目录可能已被移动或删除。',
+          workspaceError: t('刷新工作区失败，原目录可能已被移动或删除。'),
         });
         return;
       }
@@ -1097,7 +1131,11 @@ export const useAppStore = create<AppState>((set, get) => {
       }
 
       if (!loaded) {
-        set({ workspaceError: `无法读取文件 "${node.name}"，请确认文件仍然存在。` });
+        set({
+          workspaceError: t('无法读取文件 "{name}"，请确认文件仍然存在。', {
+            name: node.name,
+          }),
+        });
         return;
       }
 
@@ -1447,4 +1485,3 @@ StorageService.waitForInit().then(() => {
     }
   }
 });
-

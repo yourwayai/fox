@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 
 interface DocumentSearchProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
   onClose,
   containerRef,
 }) => {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<HTMLElement[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -180,7 +182,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="查找正文…"
+          placeholder={t('查找正文…')}
           className="w-44 pl-7 pr-2 py-1 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 rounded-lg border-0 focus:outline-none focus:ring-1 focus:ring-fox-orange"
         />
       </div>
@@ -189,7 +191,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
         {matches.length > 0
           ? `${currentIndex + 1}/${matches.length}`
           : query.trim()
-            ? '0 匹配'
+            ? t('0 匹配')
             : ''}
       </span>
 
@@ -199,7 +201,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
           onClick={handlePrev}
           disabled={matches.length === 0}
           className="p-1 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded disabled:opacity-40 transition-colors"
-          title="上一个 (Shift+Enter)"
+          title={t('上一个 (Shift+Enter)')}
         >
           <ChevronUp className="w-3.5 h-3.5" />
         </button>
@@ -209,7 +211,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
           onClick={handleNext}
           disabled={matches.length === 0}
           className="p-1 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded disabled:opacity-40 transition-colors"
-          title="下一个 (Enter)"
+          title={t('下一个 (Enter)')}
         >
           <ChevronDown className="w-3.5 h-3.5" />
         </button>
@@ -218,7 +220,7 @@ export const DocumentSearch: React.FC<DocumentSearchProps> = ({
           type="button"
           onClick={onClose}
           className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded transition-colors ml-1"
-          title="关闭搜索 (Esc)"
+          title={t('关闭搜索 (Esc)')}
         >
           <X className="w-3.5 h-3.5" />
         </button>

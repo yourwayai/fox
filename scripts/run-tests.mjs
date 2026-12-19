@@ -1144,6 +1144,29 @@ ${'后续内容 '.repeat(100)}
       assert.equal(lazyBad.ok, false, 'oversized lazy chunk must fail');
       assert.ok(lazyBad.violations.some((v) => v.includes('lazy chunk elk-ok.js')), 'lazy violation reported');
 
+      // The entry chunk is governed by entryJsGz, not the stricter eager cap:
+      // a 120 KB gz entry (under entryJsGz 130) must pass while a 120 KB gz
+      // vendor chunk (over eagerChunkGz 110) must fail.
+      const heavy = crypto.randomBytes(120 * 1024).toString('base64');
+      fs.writeFileSync(path.join(assets, 'elk-ok.js'), 'export const e = 3;\n'.repeat(20));
+      fs.writeFileSync(path.join(assets, 'index-ok.js'), heavy);
+      fs.writeFileSync(path.join(assets, 'vendor-katex-ok.js'), 'export const k = 2;\n'.repeat(20));
+      const heavyEntry = evaluateBundleBudget(tmp);
+      assert.equal(
+        heavyEntry.ok,
+        true,
+        `entry chunk under entryJsGz must not fail eagerChunkGz: ${heavyEntry.violations.join('; ')}`
+      );
+      fs.writeFileSync(path.join(assets, 'index-ok.js'), 'export const a = 1;\n'.repeat(20));
+      fs.writeFileSync(path.join(assets, 'vendor-katex-ok.js'), heavy);
+      const heavyVendor = evaluateBundleBudget(tmp);
+      assert.equal(heavyVendor.ok, false, 'oversized eager vendor chunk must fail');
+      assert.ok(
+        heavyVendor.violations.some((v) => v.includes('eager chunk vendor-katex-ok.js')),
+        'eager violation must name the vendor chunk'
+      );
+      fs.writeFileSync(path.join(assets, 'vendor-katex-ok.js'), 'export const k = 2;\n'.repeat(20));
+
       // A lower budget must flip the compliant fixture to failing.
       const tightened = evaluateBundleBudget(tmp, { ...BUNDLE_BUDGET, entryJsGz: 0.01 });
       assert.equal(tightened.ok, false, 'tight budget must fail');
@@ -1336,6 +1359,16 @@ ${'后续内容 '.repeat(100)}
 
       assert.ok(chat.includes('fox-chat-header') && chat.includes('fox-chat-model-badge'));
       assert.ok(chat.includes('min-w-0 flex-1 overflow-hidden'), 'mascot slot must not bleed into actions');
+      assert.ok(
+        chat.includes('pr-3 sm:pr-4') && !chat.includes('px-3 sm:px-4'),
+        'chat header must not use px-* that overrides pl-20 at sm+'
+      );
+      assert.ok(app.includes('fox-tauri-window'), 'Tauri root class must gate title-bar insets');
+      assert.ok(
+        css.includes('.fox-tauri-window .fox-chat-header') &&
+          css.includes('.fox-tauri-window .fox-reader-header'),
+        'narrow Tauri panes must reserve space for the traffic lights'
+      );
       assert.ok(reader.includes('fox-reader-header') && reader.includes('fox-reader-read-badge'));
       assert.ok(reader.includes('fox-reader-action-label') && reader.includes('fox-reader-count-badge'));
       assert.ok(reader.includes('min-w-0 overflow-hidden'), 'title row must be isolated from the dropdown menu');
@@ -1361,6 +1394,11 @@ ${'后续内容 '.repeat(100)}
       assert.ok(
         reader.includes('data-tauri-drag-region="false"'),
         'document dropdown must not start a window drag'
+      );
+      const capabilities = JSON.parse(read(path.join('src-tauri', 'capabilities', 'default.json')));
+      assert.ok(
+        capabilities.permissions.includes('core:window:allow-start-dragging'),
+        'Tauri ACL must allow the start_dragging command used by drag regions'
       );
 
       assert.ok(app.includes('data-fox-mobile-pane="chat"') && app.includes('data-fox-mobile-pane="reader"'));
@@ -1388,6 +1426,7 @@ ${'后续内容 '.repeat(100)}
         'Reader header layout',
         'Mobile tab layout',
         'Mouse drag',
+        'Unconfigured prompt',
       ]) {
         assert.ok(e2e.includes(scenario), `E2E suite must cover: ${scenario}`);
       }
@@ -1840,6 +1879,147 @@ ${'后续内容 '.repeat(100)}
       assert.ok(
         browserE2e.includes('Spec alignment: HTTPS rule, fee hint, trimmed history notice and stop marker'),
         'browser E2E must cover the spec-alignment UI scenario'
+      );
+    });
+
+    // --- I18n: full English coverage + runtime language switch ---
+    await test('I18n: English dictionary covers every UI string and switches runtime output', async () => {
+      const { setI18nLanguage, getI18nLanguage, t, hasEnglishTranslation } = await server.ssrLoadModule(
+        './src/i18n/index.ts'
+      );
+      const { en } = await server.ssrLoadModule('./src/i18n/en.ts');
+
+      const srcRoot = path.join(process.cwd(), 'src');
+      const walk = (dir) => {
+        const out = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) out.push(...walk(full));
+          else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+        }
+        return out;
+      };
+      const unescape = (s) =>
+        s.replace(/\\(.)/g, (_, ch) => (ch === 'n' ? '\n' : ch === 't' ? '\t' : ch === 'r' ? '\r' : ch));
+
+      // 1) Every literal t('...') / t("...") key across the source tree must be translated.
+      const literalKeys = new Map();
+      for (const file of walk(srcRoot)) {
+        if (file.endsWith(path.join('i18n', 'en.ts'))) continue;
+        const code = fs.readFileSync(file, 'utf-8');
+        const re = /\bt\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")/g;
+        let m;
+        while ((m = re.exec(code))) {
+          const key = unescape(m[1] ?? m[2] ?? '');
+          if (key) literalKeys.set(key, path.relative(process.cwd(), file));
+        }
+      }
+      assert.ok(literalKeys.size > 250, `expected a broad t() surface, got ${literalKeys.size}`);
+      const missing = [];
+      for (const [key, file] of literalKeys) {
+        if (!hasEnglishTranslation(key) || !String(en[key] ?? '').trim()) {
+          missing.push(`${JSON.stringify(key)} (${file})`);
+        }
+      }
+      assert.deepEqual(missing, [], `untranslated literal keys:\n${missing.join('\n')}`);
+      for (const [key, value] of Object.entries(en)) {
+        assert.ok(typeof value === 'string' && value.trim().length > 0, `empty translation for ${key}`);
+        assert.ok(!/[\u4e00-\u9fff]/.test(value), `English value still contains CJK: ${key} -> ${value}`);
+      }
+
+      // 2) Dynamic keys (constants passed to t(...)) must also be covered.
+      const dynamicKeys = new Set();
+      for (const action of DEFAULT_PROMPT_ACTIONS) {
+        dynamicKeys.add(action.label);
+        dynamicKeys.add(action.prompt);
+      }
+      const settingsSrc = fs.readFileSync(path.join(srcRoot, 'components', 'SettingsModal.tsx'), 'utf-8');
+      for (const m of settingsSrc.matchAll(/\b(?:label|prompt):\s*'((?:[^'\\]|\\.)*)'/g)) {
+        dynamicKeys.add(unescape(m[1]));
+      }
+      const aiSrc = fs.readFileSync(path.join(srcRoot, 'services', 'aiService.ts'), 'utf-8');
+      const constBlock = aiSrc.slice(
+        aiSrc.indexOf('const INCOMPATIBLE_HTML_MESSAGE'),
+        aiSrc.indexOf('export class AIService')
+      );
+      let parsedAiConstants = 0;
+      for (const m of constBlock.matchAll(/const (INCOMPATIBLE_\w+|FOX_SYSTEM_PROMPT)\s*=\s*([\s\S]*?);/g)) {
+        const pieces = [...m[2].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((x) => unescape(x[1]));
+        dynamicKeys.add(pieces.join(''));
+        parsedAiConstants++;
+      }
+      assert.ok(parsedAiConstants >= 4, `expected AI service prompt/error constants, parsed ${parsedAiConstants}`);
+      const missingDynamic = [...dynamicKeys].filter(
+        (k) => !k || !hasEnglishTranslation(k) || !String(en[k] ?? '').trim()
+      );
+      assert.deepEqual(missingDynamic, [], `untranslated dynamic keys:\n${missingDynamic.join('\n')}`);
+
+      // 3) Runtime switching: Chinese source by default, English after switch, interpolation + fallback.
+      try {
+        setI18nLanguage('zh');
+        assert.equal(getI18nLanguage(), 'zh');
+        assert.equal(t('对话'), '对话');
+
+        setI18nLanguage('en');
+        assert.equal(getI18nLanguage(), 'en');
+        assert.equal(t('对话'), 'Chat');
+        assert.equal(t('Fox 偏好设置'), 'Fox Preferences');
+        assert.equal(t('已读 {progress}%', { progress: 42 }), '42% read');
+        assert.equal(t('历史: {count} 条', { count: 3 }), 'History: 3');
+        assert.equal(t('未收录的自定义字符串'), '未收录的自定义字符串', 'unknown keys fall back to source');
+        assert.equal(hasEnglishTranslation('对话'), true);
+        assert.equal(hasEnglishTranslation('未收录的自定义字符串'), false);
+
+        assert.match(getPresetPrompt('explain'), /^Explain/, 'built-in prompt presets must translate');
+        assert.match(getPresetPrompt('analogy'), /analog/i);
+        const translatedPreview = AIService.assemblePromptPreview({
+          documentName: 'doc.md',
+          documentContent: '# Title\n\nBody text.',
+          scrollProgress: 0,
+          docScopeMode: 'full_doc',
+          userQuestion: 'What is this?',
+          history: [],
+          budget: 8192,
+        });
+        const translatedPayload = `${translatedPreview.systemPrompt}\n${translatedPreview.assembledUserMessage}`;
+        assert.ok(
+          translatedPreview.assembledUserMessage.includes('[Reference document]') &&
+            translatedPreview.assembledUserMessage.includes('[Send scope]: full document') &&
+            translatedPreview.systemPrompt.startsWith('You are Fox, a calm, friendly'),
+          `assembled prompt must switch to English scaffolding:\n${translatedPayload.slice(0, 400)}`
+        );
+        assert.ok(!/[\u4e00-\u9fff]/.test(translatedPayload), 'English prompt must not contain CJK');
+      } finally {
+        setI18nLanguage('zh');
+      }
+
+      // 4) Language persistence + wiring.
+      const prevLocalStorage = globalThis.localStorage;
+      const lsMap = new Map();
+      globalThis.localStorage = {
+        getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+        setItem: (k, v) => lsMap.set(k, String(v)),
+        removeItem: (k) => lsMap.delete(k),
+      };
+      try {
+        StorageService.saveLanguage('en');
+        assert.equal(lsMap.get('fox_language'), 'en', 'language must persist under fox_language');
+        assert.equal(StorageService.getLanguage(), 'en');
+        StorageService.saveLanguage('zh');
+        assert.equal(lsMap.get('fox_language'), 'zh');
+      } finally {
+        globalThis.localStorage = prevLocalStorage;
+      }
+      const storeSrc = fs.readFileSync(path.join(srcRoot, 'store', 'useAppStore.ts'), 'utf-8');
+      assert.ok(storeSrc.includes('setI18nLanguage(initialLanguage)'), 'store init must sync the i18n runtime');
+      assert.ok(storeSrc.includes('StorageService.saveLanguage(language)'), 'setLanguage must persist the choice');
+      assert.ok(storeSrc.includes('setI18nLanguage(language)'), 'setLanguage must update the i18n runtime');
+      assert.ok(settingsSrc.includes("setLanguage('en')") && settingsSrc.includes("setLanguage('zh')"));
+      assert.ok(settingsSrc.includes('界面语言：'));
+      const browserE2e = fs.readFileSync(path.join(process.cwd(), 'scripts', 'e2e-browser.mjs'), 'utf-8');
+      assert.ok(
+        browserE2e.includes('English switch: whole UI, modals, notices and presets render in English'),
+        'browser E2E must cover the language switch scenario'
       );
     });
 

@@ -63,6 +63,17 @@
   container-type: inline-size;
 }
 
+/* macOS Overlay title bar: keep the traffic lights clear of the leftmost
+   header. On desktop the chat header already handles the closed-sidebar case;
+   on narrow windows the sidebar is hidden (md:contents), so both panes can sit
+   at the window edge and need the inset regardless of workspace state. */
+@media (max-width: 767px) {
+  .fox-tauri-window .fox-chat-header,
+  .fox-tauri-window .fox-reader-header {
+    padding-left: 5rem;
+  }
+}
+
 @container (max-width: 760px) {
   .fox-reader-read-badge,
   .fox-reader-action-label {

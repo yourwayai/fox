@@ -27,6 +27,8 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { t } from '../i18n';
+import { useI18n } from '../i18n/useI18n';
 import { ProviderConfig, PromptAction } from '../types';
 import { AIService } from '../services/aiService';
 import { isKeychainSupported, KEYCHAIN_PLACEHOLDER } from '../utils/tauriBridge';
@@ -34,7 +36,7 @@ import { isKeychainSupported, KEYCHAIN_PLACEHOLDER } from '../utils/tauriBridge'
 function formatMaskedApiKey(key: string): string {
   if (!key) return '';
   if (key === KEYCHAIN_PLACEHOLDER) {
-    return '•••••••• [钥匙串托管]';
+    return t('•••••••• [钥匙串托管]');
   }
   const trimmed = key.trim();
   if (trimmed.length <= 8) {
@@ -49,7 +51,7 @@ function formatMaskedApiKey(key: string): string {
 function createBlankConfig(index: number): ProviderConfig {
   return {
     id: `cfg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    name: `AI 服务 #${index}`,
+    name: t('AI 服务 #{index}', { index }),
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
     model: 'deepseek-chat',
@@ -110,8 +112,11 @@ function renderActionIcon(iconName?: string, className = 'w-4 h-4') {
 }
 
 export const SettingsModal: React.FC = () => {
+  const { language } = useI18n();
   const isSettingsOpen = useAppStore((s) => s.isSettingsOpen);
   const setIsSettingsOpen = useAppStore((s) => s.setIsSettingsOpen);
+  const activeTab = useAppStore((s) => s.settingsTab);
+  const setActiveTab = useAppStore((s) => s.setSettingsTab);
   const providerConfigs = useAppStore((s) => s.providerConfigs);
   const activeConfigId = useAppStore((s) => s.activeConfigId);
   const setProviderConfigs = useAppStore((s) => s.setProviderConfigs);
@@ -121,6 +126,7 @@ export const SettingsModal: React.FC = () => {
   const setReduceMotion = useAppStore((s) => s.setReduceMotion);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const setLanguage = useAppStore((s) => s.setLanguage);
   const trustedImageDomains = useAppStore((s) => s.trustedImageDomains);
   const untrustImageDomain = useAppStore((s) => s.untrustImageDomain);
   const clearTrustedImageDomains = useAppStore((s) => s.clearTrustedImageDomains);
@@ -131,9 +137,6 @@ export const SettingsModal: React.FC = () => {
   const updatePromptAction = useAppStore((s) => s.updatePromptAction);
   const deletePromptAction = useAppStore((s) => s.deletePromptAction);
   const resetPromptActions = useAppStore((s) => s.resetPromptActions);
-
-  // Tab State
-  const [activeTab, setActiveTab] = useState<'model' | 'actions' | 'general'>('model');
 
   // Model Form State
   const [currentConfig, setCurrentConfig] = useState<ProviderConfig>(() => createBlankConfig(1));
@@ -231,7 +234,7 @@ export const SettingsModal: React.FC = () => {
     } else if (preset === 'ollama') {
       setCurrentConfig((prev) => ({
         ...prev,
-        name: '本地 Ollama',
+        name: t('本地 Ollama'),
         baseUrl: 'http://localhost:11434/v1',
         apiKey: '',
         model: 'qwen2.5:7b',
@@ -244,12 +247,12 @@ export const SettingsModal: React.FC = () => {
 
   const handleTest = async () => {
     if (!currentConfig.model.trim()) {
-      setFormError('请填写模型名称后再测试连接');
+      setFormError(t('请填写模型名称后再测试连接'));
       return;
     }
     const urlCheck = AIService.validateBaseUrl(currentConfig.baseUrl);
     if (!urlCheck.valid) {
-      setFormError(urlCheck.message || 'Base URL 无效');
+      setFormError(urlCheck.message || t('Base URL 无效'));
       return;
     }
     setFormError(null);
@@ -262,12 +265,12 @@ export const SettingsModal: React.FC = () => {
 
   const handleSave = () => {
     if (!currentConfig.baseUrl.trim() || !currentConfig.model.trim()) {
-      setFormError('请填写完整的 Base URL 和模型名称');
+      setFormError(t('请填写完整的 Base URL 和模型名称'));
       return;
     }
     const urlCheck = AIService.validateBaseUrl(currentConfig.baseUrl);
     if (!urlCheck.valid) {
-      setFormError(urlCheck.message || 'Base URL 无效');
+      setFormError(urlCheck.message || t('Base URL 无效'));
       return;
     }
     setFormError(null);
@@ -297,8 +300,8 @@ export const SettingsModal: React.FC = () => {
 
   const handleEditAction = (action: PromptAction) => {
     setEditingActionId(action.id);
-    setActionLabel(action.label);
-    setActionPrompt(action.prompt);
+    setActionLabel(t(action.label));
+    setActionPrompt(t(action.prompt));
     setActionIcon(action.icon || 'Sparkles');
     setIsActionFormOpen(true);
   };
@@ -350,7 +353,7 @@ export const SettingsModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-fox-orange" />
             <h3 className="text-sm font-semibold text-neutral-800 dark:text-neutral-100">
-              Fox 偏好设置
+              {t('Fox 偏好设置')}
             </h3>
           </div>
           <button
@@ -374,7 +377,7 @@ export const SettingsModal: React.FC = () => {
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
-            <span>AI 模型与服务</span>
+            <span>{t('AI 模型与服务')}</span>
           </button>
 
           <button
@@ -387,7 +390,7 @@ export const SettingsModal: React.FC = () => {
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>划选指令预设 ({promptActions.length})</span>
+            <span>{t('划选指令预设 ({count})', { count: promptActions.length })}</span>
           </button>
 
           <button
@@ -400,7 +403,7 @@ export const SettingsModal: React.FC = () => {
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
-            <span>外观与隐私</span>
+            <span>{t('外观与隐私')}</span>
           </button>
         </div>
 
@@ -413,7 +416,7 @@ export const SettingsModal: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                    已保存的模型配置：
+                    {t('已保存的模型配置：')}
                   </span>
                   <button
                     type="button"
@@ -421,7 +424,7 @@ export const SettingsModal: React.FC = () => {
                     className="flex items-center gap-1 text-[11px] text-fox-darkOrange dark:text-fox-orange hover:underline font-medium"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>新建配置</span>
+                    <span>{t('新建配置')}</span>
                   </button>
                 </div>
 
@@ -440,9 +443,12 @@ export const SettingsModal: React.FC = () => {
                             : 'bg-neutral-50 dark:bg-neutral-800/60 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                         }`}
                       >
-                        <span>{cfg.name || '未命名'}</span>
+                        <span>{cfg.name || t('未命名')}</span>
                         {isActive && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="当前活跃" />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-emerald-500"
+                            title={t('当前活跃')}
+                          />
                         )}
                       </button>
                     );
@@ -453,7 +459,7 @@ export const SettingsModal: React.FC = () => {
               {/* One-click quick presets */}
               <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800">
                 <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 mb-1.5 block">
-                  一键填入常用提供商预设：
+                  {t('一键填入常用提供商预设：')}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -475,7 +481,7 @@ export const SettingsModal: React.FC = () => {
                     onClick={() => applyPreset('ollama')}
                     className="flex-1 py-1.5 px-2 bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs font-medium transition-colors"
                   >
-                    本地 Ollama (免 Key)
+                    {t('本地 Ollama (免 Key)')}
                   </button>
                 </div>
               </div>
@@ -484,20 +490,20 @@ export const SettingsModal: React.FC = () => {
               <div className="space-y-3 pt-2 border-t border-neutral-100 dark:border-neutral-800">
                 <div>
                   <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                    配置显示名称
+                    {t('配置显示名称')}
                   </label>
                   <input
                     type="text"
                     value={currentConfig.name}
                     onChange={(e) => setCurrentConfig({ ...currentConfig, name: e.target.value })}
-                    placeholder="例如：DeepSeek 默认"
+                    placeholder={t('例如：DeepSeek 默认')}
                     className="w-full px-3 py-1.5 bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs focus:outline-none focus:border-fox-orange dark:focus:border-fox-orange"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                    API Base URL (OpenAI 兼容端点)
+                    {t('API Base URL (OpenAI 兼容端点)')}
                   </label>
                   <input
                     type="text"
@@ -520,25 +526,25 @@ export const SettingsModal: React.FC = () => {
                       {isKeychainSupportedState ? (
                         <span
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60"
-                          title="在桌面端由 macOS Keychain / 系统凭据库加密安全托管"
+                          title={t('在桌面端由 macOS Keychain / 系统凭据库加密安全托管')}
                         >
                           <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>钥匙串保护</span>
+                          <span>{t('钥匙串保护')}</span>
                         </span>
                       ) : (
                         <span
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700"
-                          title="Web 模式下保存在浏览器本地隔离沙箱"
+                          title={t('Web 模式下保存在浏览器本地隔离沙箱')}
                         >
                           <Lock className="w-3 h-3" />
-                          <span>本地沙箱</span>
+                          <span>{t('本地沙箱')}</span>
                         </span>
                       )}
                     </div>
                     {hasSavedKey && !isEditingKey && (
                       <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
                         <Check className="w-3 h-3" />
-                        <span>已安全就绪</span>
+                        <span>{t('已安全就绪')}</span>
                       </span>
                     )}
                   </div>
@@ -548,7 +554,7 @@ export const SettingsModal: React.FC = () => {
                       <div className="flex-1 px-3 py-1.5 bg-neutral-100/80 dark:bg-neutral-800/70 border border-neutral-200 dark:border-neutral-700 rounded-lg text-xs font-mono text-neutral-600 dark:text-neutral-300 flex items-center justify-between">
                         <span>{formatMaskedApiKey(currentConfig.apiKey)}</span>
                         <span className="text-[10px] text-neutral-400 dark:text-neutral-500 select-none">
-                          脱敏占位
+                          {t('脱敏占位')}
                         </span>
                       </div>
                       <button
@@ -558,10 +564,10 @@ export const SettingsModal: React.FC = () => {
                           setCurrentConfig({ ...currentConfig, apiKey: '' });
                         }}
                         className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-fox-darkOrange dark:text-fox-orange hover:bg-orange-50 dark:hover:bg-orange-950/40 rounded-lg border border-orange-200 dark:border-orange-800/60 transition-colors font-medium"
-                        title="清空并重新输入新的 API Key"
+                        title={t('清空并重新输入新的 API Key')}
                       >
                         <Edit3 className="w-3 h-3" />
-                        <span>更换密钥</span>
+                        <span>{t('更换密钥')}</span>
                       </button>
                     </div>
                   ) : (
@@ -595,7 +601,7 @@ export const SettingsModal: React.FC = () => {
                             }}
                             className="text-[10px] text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 underline"
                           >
-                            取消更换（保留原密钥）
+                            {t('取消更换（保留原密钥）')}
                           </button>
                         </div>
                       )}
@@ -606,7 +612,7 @@ export const SettingsModal: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      模型名称 (Model)
+                      {t('模型名称 (Model)')}
                     </label>
                     <input
                       type="text"
@@ -622,7 +628,7 @@ export const SettingsModal: React.FC = () => {
 
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      上下文预算 (Tokens)
+                      {t('上下文预算 (Tokens)')}
                     </label>
                     <input
                       type="number"
@@ -649,7 +655,7 @@ export const SettingsModal: React.FC = () => {
                       className="flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 hover:underline"
                     >
                       <Trash2 className="w-3 h-3" />
-                      <span>删除此配置</span>
+                      <span>{t('删除此配置')}</span>
                     </button>
                   </div>
                 )}
@@ -681,10 +687,10 @@ export const SettingsModal: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <span className="font-semibold text-xs text-neutral-800 dark:text-neutral-100 block">
-                    划选伴读工具条指令
+                    {t('划选伴读工具条指令')}
                   </span>
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
-                    选中正文时浮现的伴读指令。支持自由增删、修改提示词与控制显示开关。
+                    {t('选中正文时浮现的伴读指令。支持自由增删、修改提示词与控制显示开关。')}
                   </p>
                 </div>
 
@@ -693,10 +699,10 @@ export const SettingsModal: React.FC = () => {
                     type="button"
                     onClick={resetPromptActions}
                     className="flex items-center gap-1 px-2 py-1 text-[11px] rounded text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors"
-                    title="恢复内置默认 4 套伴读指令"
+                    title={t('恢复内置默认 4 套伴读指令')}
                   >
                     <RotateCcw className="w-3 h-3" />
-                    <span>恢复默认</span>
+                    <span>{t('恢复默认')}</span>
                   </button>
                   <button
                     type="button"
@@ -704,7 +710,7 @@ export const SettingsModal: React.FC = () => {
                     className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-lg bg-fox-orange text-white hover:bg-fox-darkOrange transition-colors shadow-sm"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>新建指令</span>
+                    <span>{t('新建指令')}</span>
                   </button>
                 </div>
               </div>
@@ -712,7 +718,7 @@ export const SettingsModal: React.FC = () => {
               {/* Quick Preset Recommendations */}
               <div className="p-2.5 rounded-xl bg-orange-50/60 dark:bg-orange-950/20 border border-orange-200/60 dark:border-orange-900/40">
                 <span className="text-[10px] font-semibold text-fox-darkOrange dark:text-fox-orange mb-1.5 block">
-                  💡 常用指令灵感推荐（点击一键添加）：
+                  {t('💡 常用指令灵感推荐（点击一键添加）：')}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_ACTION_PRESETS.map((p) => (
@@ -721,10 +727,10 @@ export const SettingsModal: React.FC = () => {
                       type="button"
                       onClick={() => handleAddQuickPreset(p)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-neutral-800 border border-orange-200 dark:border-orange-800/80 text-[11px] font-medium text-neutral-700 dark:text-neutral-200 hover:bg-orange-100/60 dark:hover:bg-orange-900/40 transition-colors"
-                      title={p.prompt}
+                      title={t(p.prompt)}
                     >
                       {renderActionIcon(p.icon, 'w-3 h-3')}
-                      <span>+ {p.label}</span>
+                      <span>+ {t(p.label)}</span>
                     </button>
                   ))}
                 </div>
@@ -738,7 +744,7 @@ export const SettingsModal: React.FC = () => {
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-xs text-neutral-800 dark:text-neutral-100">
-                      {editingActionId ? '编辑伴读指令' : '新建伴读指令'}
+                      {editingActionId ? t('编辑伴读指令') : t('新建伴读指令')}
                     </span>
                     <button
                       type="button"
@@ -752,13 +758,13 @@ export const SettingsModal: React.FC = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                        指令名称 (Button Label)
+                        {t('指令名称 (Button Label)')}
                       </label>
                       <input
                         type="text"
                         value={actionLabel}
                         onChange={(e) => setActionLabel(e.target.value)}
-                        placeholder="例如：翻译 / 总结"
+                        placeholder={t('例如：翻译 / 总结')}
                         maxLength={8}
                         required
                         className="w-full px-3 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs focus:outline-none focus:border-fox-orange"
@@ -767,7 +773,7 @@ export const SettingsModal: React.FC = () => {
 
                     <div>
                       <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                        图标选择
+                        {t('图标选择')}
                       </label>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {AVAILABLE_ACTION_ICONS.map((ic) => (
@@ -780,7 +786,7 @@ export const SettingsModal: React.FC = () => {
                                 ? 'bg-orange-100 dark:bg-orange-950/80 border-fox-orange'
                                 : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800'
                             }`}
-                            title={ic.label}
+                            title={t(ic.label)}
                           >
                             {renderActionIcon(ic.name, 'w-3.5 h-3.5')}
                           </button>
@@ -791,13 +797,13 @@ export const SettingsModal: React.FC = () => {
 
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-400 mb-1">
-                      发送给 AI 的指令模板 (Prompt)
+                      {t('发送给 AI 的指令模板 (Prompt)')}
                     </label>
                     <textarea
                       value={actionPrompt}
                       onChange={(e) => setActionPrompt(e.target.value)}
                       rows={3}
-                      placeholder="例如：请将选中的内容翻译为地道流利的中文，并附带专业术语对照。"
+                      placeholder={t('例如：请将选中的内容翻译为地道流利的中文，并附带专业术语对照。')}
                       required
                       className="w-full px-3 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-lg text-xs focus:outline-none focus:border-fox-orange leading-relaxed"
                     />
@@ -809,13 +815,13 @@ export const SettingsModal: React.FC = () => {
                       onClick={() => setIsActionFormOpen(false)}
                       className="px-3 py-1 text-xs text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-lg"
                     >
-                      取消
+                      {t('取消')}
                     </button>
                     <button
                       type="submit"
                       className="px-3.5 py-1 text-xs font-medium bg-fox-orange hover:bg-fox-darkOrange text-white rounded-lg transition-colors"
                     >
-                      保存指令
+                      {t('保存指令')}
                     </button>
                   </div>
                 </form>
@@ -842,23 +848,23 @@ export const SettingsModal: React.FC = () => {
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="font-semibold text-xs text-neutral-900 dark:text-neutral-100">
-                              {action.label}
+                              {t(action.label)}
                             </span>
                             {action.builtin ? (
                               <span className="text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1 rounded">
-                                内置
+                                {t('内置')}
                               </span>
                             ) : (
                               <span className="text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-1 rounded">
-                                自定义
+                                {t('自定义')}
                               </span>
                             )}
                           </div>
                           <p
                             className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 truncate max-w-[280px]"
-                            title={action.prompt}
+                            title={t(action.prompt)}
                           >
-                            {action.prompt}
+                            {t(action.prompt)}
                           </p>
                         </div>
                       </div>
@@ -873,7 +879,11 @@ export const SettingsModal: React.FC = () => {
                           className={`relative inline-flex h-4 w-7 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                             isEnabled ? 'bg-fox-orange' : 'bg-neutral-300 dark:bg-neutral-700'
                           }`}
-                          title={isEnabled ? '已在划选工具栏显示（点击隐藏）' : '已隐藏（点击显示）'}
+                          title={
+                            isEnabled
+                              ? t('已在划选工具栏显示（点击隐藏）')
+                              : t('已隐藏（点击显示）')
+                          }
                         >
                           <span
                             className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
@@ -886,7 +896,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           onClick={() => handleEditAction(action)}
                           className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
-                          title="编辑提示词或名称"
+                          title={t('编辑提示词或名称')}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -896,7 +906,7 @@ export const SettingsModal: React.FC = () => {
                             type="button"
                             onClick={() => deletePromptAction(action.id)}
                             className="p-1 text-neutral-400 hover:text-red-500 rounded hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors"
-                            title="删除自定义指令"
+                            title={t('删除自定义指令')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -912,10 +922,45 @@ export const SettingsModal: React.FC = () => {
           {/* TAB 3: APPEARANCE & PRIVACY */}
           {activeTab === 'general' && (
             <div className="space-y-4">
+              {/* Interface language */}
+              <div>
+                <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 mb-1.5 block">
+                  {t('界面语言：')}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLanguage('zh')}
+                    aria-pressed={language === 'zh'}
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                      language === 'zh'
+                        ? 'bg-orange-50 dark:bg-orange-950/40 border-fox-orange text-fox-darkOrange dark:text-fox-orange font-semibold'
+                        : 'bg-neutral-50 dark:bg-neutral-800/60 border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <Languages className="w-3.5 h-3.5" />
+                    <span>中文</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLanguage('en')}
+                    aria-pressed={language === 'en'}
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                      language === 'en'
+                        ? 'bg-orange-50 dark:bg-orange-950/40 border-fox-orange text-fox-darkOrange dark:text-fox-orange font-semibold'
+                        : 'bg-neutral-50 dark:bg-neutral-800/60 border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    <Languages className="w-3.5 h-3.5" />
+                    <span>English</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Theme Mode Selector */}
               <div>
                 <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 mb-1.5 block">
-                  外观主题模式：
+                  {t('外观主题模式：')}
                 </span>
                 <div className="grid grid-cols-3 gap-2">
                   <button
@@ -928,7 +973,7 @@ export const SettingsModal: React.FC = () => {
                     }`}
                   >
                     <Monitor className="w-3.5 h-3.5" />
-                    <span>跟随系统</span>
+                    <span>{t('跟随系统')}</span>
                   </button>
 
                   <button
@@ -941,7 +986,7 @@ export const SettingsModal: React.FC = () => {
                     }`}
                   >
                     <Sun className="w-3.5 h-3.5 text-amber-500" />
-                    <span>浅色模式</span>
+                    <span>{t('浅色模式')}</span>
                   </button>
 
                   <button
@@ -954,7 +999,7 @@ export const SettingsModal: React.FC = () => {
                     }`}
                   >
                     <Moon className="w-3.5 h-3.5 text-orange-400" />
-                    <span>深色模式</span>
+                    <span>{t('深色模式')}</span>
                   </button>
                 </div>
               </div>
@@ -964,10 +1009,10 @@ export const SettingsModal: React.FC = () => {
                 <div>
                   <label className="text-xs font-medium text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-fox-orange" />
-                    <span>减少动画与动态干扰 (Reduce Motion)</span>
+                    <span>{t('减少动画与动态干扰 (Reduce Motion)')}</span>
                   </label>
                   <p className="text-[10px] text-neutral-400 dark:text-neutral-500 mt-0.5">
-                    开启后停用狐狸呼吸动效，并禁用文档平滑滚动过渡。
+                    {t('开启后停用狐狸呼吸动效，并禁用文档平滑滚动过渡。')}
                   </p>
                 </div>
 
@@ -992,7 +1037,7 @@ export const SettingsModal: React.FC = () => {
               <div className="pt-3 border-t border-neutral-100 dark:border-neutral-800">
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                    受信任的外链图片域名
+                    {t('受信任的外链图片域名')}
                   </span>
                   {trustedImageDomains.length > 0 && (
                     <button
@@ -1000,16 +1045,16 @@ export const SettingsModal: React.FC = () => {
                       onClick={clearTrustedImageDomains}
                       className="text-[10px] text-neutral-400 hover:text-red-500 transition-colors"
                     >
-                      清空列表
+                      {t('清空列表')}
                     </button>
                   )}
                 </div>
                 <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mb-2 leading-relaxed">
-                  为防范图片信标（Image Beacon）隐式探测 IP 与阅读行为，未信任域名的远程图片默认需手动确认加载。
+                  {t('为防范图片信标（Image Beacon）隐式探测 IP 与阅读行为，未信任域名的远程图片默认需手动确认加载。')}
                 </p>
                 {trustedImageDomains.length === 0 ? (
                   <div className="text-[11px] text-neutral-400 dark:text-neutral-500 italic bg-neutral-50 dark:bg-neutral-800/40 p-2 rounded-md">
-                    当前无信任域名。在阅读文档时点击拦截占位条上的“信任域名”即可添加。
+                    {t('当前无信任域名。在阅读文档时点击拦截占位条上的“信任域名”即可添加。')}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
@@ -1023,7 +1068,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           onClick={() => untrustImageDomain(domain)}
                           className="text-neutral-400 hover:text-red-500 transition-colors ml-0.5"
-                          title={`取消信任 ${domain}`}
+                          title={t('取消信任 {domain}', { domain })}
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -1053,11 +1098,17 @@ export const SettingsModal: React.FC = () => {
           <span>
             {isKeychainSupportedState ? (
               <>
-                <strong>安全保障</strong>：桌面模式已启用<strong>系统原生钥匙串托管（macOS Keychain / OS Vault）</strong>，API Key 真正脱离网页存储层；请求直连指定服务端点。
+                <strong>{t('安全保障')}</strong>
+                {t('：桌面模式已启用')}
+                <strong>{t('系统原生钥匙串托管（macOS Keychain / OS Vault）')}</strong>
+                {t('，API Key 真正脱离网页存储层；请求直连指定服务端点。')}
               </>
             ) : (
               <>
-                <strong>隐私说明</strong>：当前处于网页/沙箱环境，API Key 存放于本地浏览器隔离沙箱；桌面端可使用独立安装包以享受系统钥匙串硬件级安全托管。
+                <strong>{t('隐私说明')}</strong>
+                {t(
+                  '：当前处于网页/沙箱环境，API Key 存放于本地浏览器隔离沙箱；桌面端可使用独立安装包以享受系统钥匙串硬件级安全托管。'
+                )}
               </>
             )}
           </span>
@@ -1075,10 +1126,10 @@ export const SettingsModal: React.FC = () => {
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700 bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-lg transition-colors disabled:opacity-50"
                 >
                   {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  {testing ? '正在测试…' : '测试连接'}
+                  {testing ? t('正在测试…') : t('测试连接')}
                 </button>
                 <span className="text-[10px] text-neutral-400 dark:text-neutral-500 leading-tight">
-                  测试连接会发送一条短消息，可能产生少量费用
+                  {t('测试连接会发送一条短消息，可能产生少量费用')}
                 </span>
               </div>
 
@@ -1088,14 +1139,14 @@ export const SettingsModal: React.FC = () => {
                   onClick={() => setIsSettingsOpen(false)}
                   className="px-3.5 py-1.5 text-xs text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg transition-colors"
                 >
-                  取消
+                  {t('取消')}
                 </button>
                 <button
                   type="button"
                   onClick={handleSave}
                   className="px-4 py-1.5 text-xs font-medium bg-fox-orange hover:bg-fox-darkOrange text-white rounded-lg transition-colors"
                 >
-                  保存并使用
+                  {t('保存并使用')}
                 </button>
               </div>
             </>
@@ -1106,7 +1157,7 @@ export const SettingsModal: React.FC = () => {
                 onClick={() => setIsSettingsOpen(false)}
                 className="px-4 py-1.5 text-xs font-medium bg-fox-orange hover:bg-fox-darkOrange text-white rounded-lg transition-colors"
               >
-                完成
+                {t('完成')}
               </button>
             </div>
           )}

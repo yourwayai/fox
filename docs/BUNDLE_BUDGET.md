@@ -30,6 +30,9 @@
 > 说明：分 chunk 不改变懒加载总量（Mermaid 图表全部仍是按需加载），核心收益是 **入口 chunk 从 272 KB gz 降到 105 KB gz**，并且 `vendor-*` 在应用代码变更时可继续命中缓存。
 >
 > 增量记录（Task 15，2026-12-17）：窄屏布局适配（容器查询 CSS + 移动端标签栏）使入口变为 **105.4 KB gz**、首屏 JS **271.7 KB gz**、全部 JS **1681.7 KB gz**，仍在全部预算内；`npm run build:budget` 通过。
+>
+> 增量记录（v0.2.5 · 双语界面 i18n）：完整英文词典（`src/i18n/en.ts`，415 条）+ 轻量 `t()` 运行时使入口变为 **126.1 KB gz**（raw 437.6 KB）、首屏 JS **292.3 KB gz**、全部 JS **1703.2 KB gz**，全部仍在预算内（入口 130 / 首屏 320 / 总量 1800）。
+> 同时修正了预算校验器的一个既有问题：此前入口 `index-*.js` 会同时被 `entryJsGz`（130）和 `eagerChunkGz`（110）检查，导致 v0.2.4 基线（入口 **112.9 KB gz**，尚未包含 i18n）就已失败。现入口仅由 `entryJsGz` 约束，`eagerChunkGz` 只约束入口之外的 eager chunk（如 `vendor-*`）；已补充对应单测断言。
 
 ## 分块策略（`vite.config.ts` → `build.rollupOptions.output.manualChunks`）
 
@@ -50,7 +53,7 @@ Mermaid 及其图表运行时**刻意不参与** `manualChunks` 分组——保�
 | :--- | ---: | :--- |
 | `entryJsGz` | 130 | 入口 `index-*.js` |
 | `firstLoadJsGz` | 320 | 入口 + 所有 `modulepreload` JS 之和 |
-| `eagerChunkGz` | 110 | 任意非惰性 JS chunk（含 `vendor-*`） |
+| `eagerChunkGz` | 110 | 除入口外的非惰性 JS chunk（含 `vendor-*`）；入口仅由 `entryJsGz` 约束 |
 | `lazyChunkGz` | 500 | 任意惰性 chunk（Mermaid 图表运行时） |
 | `totalJsGz` | 1800 | `dist/assets` 下全部 JS 之和 |
 

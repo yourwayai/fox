@@ -7,11 +7,13 @@ import { SettingsModal } from './components/SettingsModal';
 import { DomainConfirmModal } from './components/DomainConfirmModal';
 import { DiffPatchModal } from './components/DiffPatchModal';
 import { UpdatePrompt } from './components/UpdatePrompt';
+import { useI18n } from './i18n/useI18n';
 import { useAppStore } from './store/useAppStore';
 import { isTauriApp, readMarkdownFileFromPath } from './utils/tauriBridge';
 import { computeContentHash, buildDocumentId } from './utils/contextExtractor';
 
 export const App: React.FC = () => {
+  const { t } = useI18n();
   const splitRatio = useAppStore((s) => s.splitRatio);
   const setSplitRatio = useAppStore((s) => s.setSplitRatio);
   const setActiveDocument = useAppStore((s) => s.setActiveDocument);
@@ -198,6 +200,8 @@ export const App: React.FC = () => {
   return (
     <div
       className={`flex flex-col w-screen h-screen overflow-hidden ${
+        isTauriApp() ? 'fox-tauri-window' : ''
+      } ${
         isDragging ? 'select-none cursor-col-resize' : ''
       }`}
     >
@@ -244,7 +248,7 @@ export const App: React.FC = () => {
 
       {/* Mobile reading / conversation tab bar */}
       <nav
-        aria-label="移动端视图切换"
+        aria-label={t('移动端视图切换')}
         className="md:hidden flex h-12 flex-shrink-0 border-t border-neutral-200 dark:border-neutral-800 bg-white/90 dark:bg-[#141416]/90 backdrop-blur-sm select-none"
       >
         <button
@@ -258,7 +262,7 @@ export const App: React.FC = () => {
           }`}
         >
           <MessageSquare className="w-4 h-4" />
-          对话
+          {t('对话')}
         </button>
         <button
           type="button"
@@ -271,7 +275,7 @@ export const App: React.FC = () => {
           }`}
         >
           <BookOpen className="w-4 h-4" />
-          阅读
+          {t('阅读')}
         </button>
       </nav>
 

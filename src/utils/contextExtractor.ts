@@ -1,4 +1,5 @@
 import { SelectionContext, TocItem, PromptActionType, PromptAction } from '../types';
+import { t } from '../i18n';
 
 /**
  * Conservative token estimator based on project specification:
@@ -159,21 +160,21 @@ export function getPresetPrompt(action: PromptActionType, customActions: PromptA
   // Check custom actions first
   const foundCustom = customActions.find((a) => a.id === action);
   if (foundCustom && foundCustom.prompt) {
-    return foundCustom.prompt;
+    return t(foundCustom.prompt);
   }
 
   // Check built-in actions
   const foundBuiltin = DEFAULT_PROMPT_ACTIONS.find((a) => a.id === action);
   if (foundBuiltin && foundBuiltin.prompt) {
-    return foundBuiltin.prompt;
+    return t(foundBuiltin.prompt);
   }
 
   // If direct prompt text passed
   if (action && action.length > 20 && (action.includes(' ') || action.includes('请') || action.includes('的'))) {
-    return action;
+    return t(action);
   }
 
-  return '请解释这段内容的核心含义及背景。';
+  return t('请解释这段内容的核心含义及背景。');
 }
 
 /**
@@ -186,7 +187,7 @@ export function extractViewportSection(
   maxTokensBudget: number
 ): { sectionText: string; sectionLabel: string } {
   if (!content) {
-    return { sectionText: '', sectionLabel: '空文档' };
+    return { sectionText: '', sectionLabel: t('空文档') };
   }
 
   const ratio = Math.min(1, Math.max(0, (scrollProgress || 0) / 100));
@@ -202,7 +203,7 @@ export function extractViewportSection(
   }
 
   const sections: Section[] = [];
-  let currentHeading = '文档开头';
+  let currentHeading = t('文档开头');
   let currentLines: string[] = [];
   let sectionStart = 0;
   let runningChar = 0;
@@ -246,19 +247,26 @@ export function extractViewportSection(
 
   const safeMaxChars = Math.max(800, Math.floor(maxTokensBudget * 1.4));
   let resultText = sections[activeIdx].text;
-  let label = `章节「${sections[activeIdx].heading}」（阅读位置 ~${Math.round(scrollProgress)}%）`;
+  let label = t('章节「{heading}」（阅读位置 ~{progress}%）', {
+    heading: sections[activeIdx].heading,
+    progress: Math.round(scrollProgress),
+  });
 
   // Expand to adjacent sections if well within budget
   if (resultText.length < safeMaxChars * 0.5 && activeIdx + 1 < sections.length) {
     const combined = `${resultText}\n\n${sections[activeIdx + 1].text}`;
     if (combined.length <= safeMaxChars) {
       resultText = combined;
-      label = `章节「${sections[activeIdx].heading} ~ ${sections[activeIdx + 1].heading}」`;
+      label = t('章节「{first} ~ {second}」', {
+        first: sections[activeIdx].heading,
+        second: sections[activeIdx + 1].heading,
+      });
     }
   }
 
   if (resultText.length > safeMaxChars) {
-    resultText = resultText.slice(0, safeMaxChars) + '\n…（当前章节超出预算部分已省略）';
+    resultText =
+      resultText.slice(0, safeMaxChars) + '\n' + t('…（当前章节超出预算部分已省略）');
   }
 
   // Prepend document outline skeleton so AI still understands macro structure
@@ -268,7 +276,10 @@ export function extractViewportSection(
     .join('\n');
 
   const finalSection = outline
-    ? `【文档目录大纲骨架】:\n${outline}\n\n【当前阅读局部章节正文】:\n${resultText}`
+    ? t('【文档目录大纲骨架】:\n{outline}\n\n【当前阅读局部章节正文】:\n{text}', {
+        outline,
+        text: resultText,
+      })
     : resultText;
 
   return {
@@ -347,13 +358,19 @@ export function extractSelectionContext(allowedContainer?: HTMLElement | null): 
 
     const parts: string[] = [];
     if (prevBlock && prevBlock.textContent) {
-      parts.push(`【前文】${prevBlock.textContent.trim().slice(-120)}`);
+      parts.push(
+        t('【前文】{text}', { text: prevBlock.textContent.trim().slice(-120) })
+      );
     }
     if (currentBlock.textContent) {
-      parts.push(`【所在段落】${currentBlock.textContent.trim().slice(0, 600)}`);
+      parts.push(
+        t('【所在段落】{text}', { text: currentBlock.textContent.trim().slice(0, 600) })
+      );
     }
     if (nextBlock && nextBlock.textContent) {
-      parts.push(`【后文】${nextBlock.textContent.trim().slice(0, 120)}`);
+      parts.push(
+        t('【后文】{text}', { text: nextBlock.textContent.trim().slice(0, 120) })
+      );
     }
     surroundingContext = parts.join('\n');
   }

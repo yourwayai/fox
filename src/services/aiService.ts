@@ -1,4 +1,5 @@
 import { ProviderConfig, SelectionContext, ChatMessage, DocScopeMode } from '../types';
+import { t } from '../i18n';
 import { estimateTokens, extractViewportSection } from '../utils/contextExtractor';
 import { nativeFetch, getSecureCredential, KEYCHAIN_PLACEHOLDER } from '../utils/tauriBridge';
 
@@ -89,22 +90,26 @@ export class AIService {
   public static validateBaseUrl(baseUrl: string): { valid: boolean; message?: string } {
     const raw = (baseUrl || '').trim();
     if (!raw) {
-      return { valid: false, message: '请填写 Base URL。' };
+      return { valid: false, message: t('请填写 Base URL。') };
     }
     let parsed: URL;
     try {
       parsed = new URL(raw);
     } catch {
-      return { valid: false, message: 'Base URL 格式无效，请以 http:// 或 https:// 开头。' };
+      return {
+        valid: false,
+        message: t('Base URL 格式无效，请以 http:// 或 https:// 开头。'),
+      };
     }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return { valid: false, message: 'Base URL 仅支持 http:// 或 https:// 协议。' };
+      return { valid: false, message: t('Base URL 仅支持 http:// 或 https:// 协议。') };
     }
     if (parsed.protocol === 'http:' && !this.isLocalHostname(parsed.hostname)) {
       return {
         valid: false,
-        message:
-          '远程服务必须使用 HTTPS（避免 API Key 与文档内容明文传输）；仅本机地址（localhost、127.0.0.1、::1）允许使用 http://。',
+        message: t(
+          '远程服务必须使用 HTTPS（避免 API Key 与文档内容明文传输）；仅本机地址（localhost、127.0.0.1、::1）允许使用 http://。'
+        ),
       };
     }
     return { valid: true };
@@ -121,16 +126,19 @@ export class AIService {
     const lower = body.toLowerCase();
 
     if (this.looksLikeHtml(body)) {
-      return `接口不兼容：服务返回了 HTML 页面（HTTP ${status}），请确认 Base URL 指向 OpenAI 兼容的 API 端点而非网站首页。`;
+      return t(
+        '接口不兼容：服务返回了 HTML 页面（HTTP {status}），请确认 Base URL 指向 OpenAI 兼容的 API 端点而非网站首页。',
+        { status }
+      );
     }
     if (status === 401 || status === 403) {
-      return '鉴权失败：API Key 无效或未授权。';
+      return t('鉴权失败：API Key 无效或未授权。');
     }
     if (status === 404) {
-      return `模型不存在或接口路径有误：[${model}] 未找到。`;
+      return t('模型不存在或接口路径有误：[{model}] 未找到。', { model });
     }
     if (status === 429) {
-      return '请求受限：触发模型服务调用频率或配额上限。';
+      return t('请求受限：触发模型服务调用频率或配额上限。');
     }
     if (status === 400 || status === 422) {
       if (
@@ -138,14 +146,14 @@ export class AIService {
           lower
         )
       ) {
-        return `模型不存在或接口路径有误：[${model}] 未找到。`;
+        return t('模型不存在或接口路径有误：[{model}] 未找到。', { model });
       }
       if (/(not|isn't|unsupported|unrecognized)[^.]{0,30}(stream|sse)|stream[^.]{0,20}(not supported|unsupported)/.test(lower)) {
-        return `接口不兼容：当前服务或模型不支持流式响应（HTTP ${status}）。`;
+        return t('接口不兼容：当前服务或模型不支持流式响应（HTTP {status}）。', { status });
       }
     }
 
-    let errMsg = `服务返回错误 (${status})`;
+    let errMsg = t('服务返回错误 ({status})', { status });
     if (body) errMsg += `: ${body.slice(0, 180)}`;
     return errMsg;
   }
@@ -163,16 +171,16 @@ export class AIService {
     }
     const lower = msg.toLowerCase();
     if (/invalid api key|incorrect api key|unauthorized|authentication|invalid_api_key/.test(lower)) {
-      return '鉴权失败：API Key 无效或未授权。';
+      return t('鉴权失败：API Key 无效或未授权。');
     }
     if (/rate limit|quota|too many requests/.test(lower)) {
-      return '请求受限：触发模型服务调用频率或配额上限。';
+      return t('请求受限：触发模型服务调用频率或配额上限。');
     }
     if (/model.*(not found|does not exist|unknown|invalid)|not found.*model/.test(lower)) {
-      return '模型不存在或接口路径有误。';
+      return t('模型不存在或接口路径有误。');
     }
-    if (msg) return `服务返回错误：${msg.slice(0, 180)}`;
-    return '服务返回错误：未知错误。';
+    if (msg) return t('服务返回错误：{message}', { message: msg.slice(0, 180) });
+    return t('服务返回错误：未知错误。');
   }
 
   public static async testConnection(
@@ -181,7 +189,7 @@ export class AIService {
   ): Promise<{ success: boolean; message: string }> {
     const urlCheck = this.validateBaseUrl(config.baseUrl);
     if (!urlCheck.valid) {
-      return { success: false, message: `配置无效：${urlCheck.message}` };
+      return { success: false, message: t('配置无效：{message}', { message: urlCheck.message || '' }) };
     }
 
     const controller = new AbortController();
@@ -215,19 +223,21 @@ export class AIService {
 
       const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
       if (contentType.includes('text/html')) {
-        return { success: false, message: INCOMPATIBLE_HTML_MESSAGE };
+        return { success: false, message: t(INCOMPATIBLE_HTML_MESSAGE) };
       }
 
-      return { success: true, message: '连接成功，服务正常可用！' };
+      return { success: true, message: t('连接成功，服务正常可用！') };
     } catch (err: unknown) {
       if (timeoutState.timedOut) {
         return {
           success: false,
-          message: `请求超时：${Math.round(timeoutMs / 1000)} 秒内未收到响应，请检查网络或服务端点是否可用。`,
+          message: t('请求超时：{seconds} 秒内未收到响应，请检查网络或服务端点是否可用。', {
+            seconds: Math.round(timeoutMs / 1000),
+          }),
         };
       }
       const message = err instanceof Error ? err.message : String(err);
-      return { success: false, message: `网络异常: ${message}` };
+      return { success: false, message: t('网络异常: {message}', { message }) };
     } finally {
       clearTimeout(timer);
     }
@@ -257,7 +267,7 @@ export class AIService {
     budget?: number;
   }): PromptPreviewInfo {
     const safeBudget = budget > 0 ? budget : 4096;
-    const systemPrompt = FOX_SYSTEM_PROMPT;
+    const systemPrompt = t(FOX_SYSTEM_PROMPT);
     const systemTokens = estimateTokens(systemPrompt);
 
     const validHistory = history.filter(
@@ -273,11 +283,11 @@ export class AIService {
     const historyEntries: HistoryEntry[] = validHistory.map((m) => {
       let content = m.content;
       if (m.role === 'user' && m.quote) {
-        content = `【选区原文】:\n"""\n${m.quote.text}\n"""\n`;
+        content = t('【选区原文】:\n"""\n{text}\n"""\n', { text: m.quote.text });
         if (m.quote.headingPath) {
-          content = `【章节层级】: ${m.quote.headingPath}\n` + content;
+          content = t('【章节层级】: {path}\n', { path: m.quote.headingPath }) + content;
         }
-        content += `\n【读者提问】:\n${m.content}`;
+        content += t('\n【读者提问】:\n{question}', { question: m.content });
       }
       return { role: m.role, content, tokens: estimateTokens(content) };
     });
@@ -293,22 +303,26 @@ export class AIService {
     } => {
       let assembled = '';
       let scopeMode: 'selection' | 'full_doc' | 'viewport_section' = 'full_doc';
-      let scopeLabel = '完整文档全文';
+      let scopeLabel = t('完整文档全文');
 
       if (quote) {
         // Mode A: Selection context
         scopeMode = 'selection';
-        scopeLabel = quote.headingPath ? `选区 · ${quote.headingPath}` : '选区上下文';
-        assembled += `【参考文档】: 《${documentName}》\n`;
-        assembled += `【发送范围】: 读者划选片段及邻近段落\n`;
+        scopeLabel = quote.headingPath
+          ? t('选区 · {path}', { path: quote.headingPath })
+          : t('选区上下文');
+        assembled += t('【参考文档】: 《{name}》\n', { name: documentName });
+        assembled += t('【发送范围】: 读者划选片段及邻近段落\n');
         if (quote.headingPath) {
-          assembled += `【章节导航】: ${quote.headingPath}\n`;
+          assembled += t('【章节导航】: {path}\n', { path: quote.headingPath });
         }
-        assembled += `【选区原文】:\n"""\n${quote.text}\n"""\n`;
+        assembled += t('【选区原文】:\n"""\n{text}\n"""\n', { text: quote.text });
         if (quote.surroundingContext) {
-          assembled += `\n【邻近段落上下文】:\n${quote.surroundingContext}\n`;
+          assembled += t('\n【邻近段落上下文】:\n{context}\n', { context: quote.surroundingContext });
         }
-        assembled += `\n【读者提问】:\n${userQuestion || '请解释这段内容的核心含义及背景。'}`;
+        assembled += t('\n【读者提问】:\n{question}', {
+          question: userQuestion || t('请解释这段内容的核心含义及背景。'),
+        });
       } else if (docScopeMode === 'viewport_section' && documentContent) {
         // Mode B (Partial Scope): Explicit local chapter/section around reading position
         scopeMode = 'viewport_section';
@@ -321,22 +335,24 @@ export class AIService {
           scrollProgress,
           remainingForDoc
         );
-        scopeLabel = `局部范围 · ${sectionLabel}`;
-        assembled += `【参考文档】: 《${documentName}》\n`;
-        assembled += `【发送范围声明】: 仅包含当前阅读视口所在局部章节（因预算限制未发送完整全文）\n`;
-        assembled += `【当前位置】: ${sectionLabel}\n\n`;
+        scopeLabel = t('局部范围 · {label}', { label: sectionLabel });
+        assembled += t('【参考文档】: 《{name}》\n', { name: documentName });
+        assembled += t(
+          '【发送范围声明】: 仅包含当前阅读视口所在局部章节（因预算限制未发送完整全文）\n'
+        );
+        assembled += t('【当前位置】: {label}\n\n', { label: sectionLabel });
         assembled += `${sectionText}\n\n`;
-        assembled += `【读者提问】:\n${userQuestion}`;
+        assembled += t('【读者提问】:\n{question}', { question: userQuestion });
       } else {
         // Mode B (Full Document Scope): Send full document text transparently
         scopeMode = 'full_doc';
-        scopeLabel = documentContent ? '完整文档全文' : '无文档正文';
-        assembled += `【参考文档】: 《${documentName}》\n`;
+        scopeLabel = documentContent ? t('完整文档全文') : t('无文档正文');
+        assembled += t('【参考文档】: 《{name}》\n', { name: documentName });
         if (documentContent) {
-          assembled += `【发送范围】: 完整文档全文\n`;
-          assembled += `【文档正文】:\n"""\n${documentContent}\n"""\n\n`;
+          assembled += t('【发送范围】: 完整文档全文\n');
+          assembled += t('【文档正文】:\n"""\n{content}\n"""\n\n', { content: documentContent });
         }
-        assembled += `【读者提问】:\n${userQuestion}`;
+        assembled += t('【读者提问】:\n{question}', { question: userQuestion });
       }
 
       return { assembled, scopeMode, scopeLabel, userTokens: estimateTokens(assembled) };
@@ -449,7 +465,7 @@ export class AIService {
     try {
       const urlCheck = this.validateBaseUrl(config.baseUrl);
       if (!urlCheck.valid) {
-        onError(`不安全的服务端点：${urlCheck.message}`);
+        onError(t('不安全的服务端点：{message}', { message: urlCheck.message || '' }));
         return;
       }
 
@@ -481,7 +497,7 @@ export class AIService {
       const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
       if (contentType.includes('text/html')) {
         clearTimer();
-        onError(INCOMPATIBLE_HTML_MESSAGE);
+        onError(t(INCOMPATIBLE_HTML_MESSAGE));
         return;
       }
 
@@ -513,21 +529,23 @@ export class AIService {
             return;
           }
           onError(
-            '接口不兼容：服务返回的 JSON 不符合 OpenAI Chat Completions 格式（缺少 choices）。请确认 Base URL 指向兼容端点。'
+            t(
+              '接口不兼容：服务返回的 JSON 不符合 OpenAI Chat Completions 格式（缺少 choices）。请确认 Base URL 指向兼容端点。'
+            )
           );
           return;
         }
         if (this.looksLikeHtml(text)) {
-          onError(INCOMPATIBLE_HTML_MESSAGE);
+          onError(t(INCOMPATIBLE_HTML_MESSAGE));
           return;
         }
-        onError(INCOMPATIBLE_RESPONSE_MESSAGE);
+        onError(t(INCOMPATIBLE_RESPONSE_MESSAGE));
         return;
       }
 
       const reader = res.body?.getReader();
       if (!reader) {
-        onError('未能获取响应数据流。');
+        onError(t('未能获取响应数据流。'));
         return;
       }
 
@@ -597,14 +615,14 @@ export class AIService {
       }
       if (!sawDataLine) {
         if (this.looksLikeHtml(rawPreview)) {
-          onError(INCOMPATIBLE_HTML_MESSAGE);
+          onError(t(INCOMPATIBLE_HTML_MESSAGE));
         } else {
-          onError(INCOMPATIBLE_STREAM_MESSAGE);
+          onError(t(INCOMPATIBLE_STREAM_MESSAGE));
         }
         return;
       }
       if (!sawChoices) {
-        onError(INCOMPATIBLE_STREAM_MESSAGE);
+        onError(t(INCOMPATIBLE_STREAM_MESSAGE));
         return;
       }
 
@@ -619,8 +637,12 @@ export class AIService {
         );
         onError(
           kind === 'connect'
-            ? `请求超时：${seconds} 秒内未收到服务响应，请检查网络或服务端点是否可用。`
-            : `响应超时：流式输出已中断（${seconds} 秒内未收到新内容），已保留已生成的内容。`
+            ? t('请求超时：{seconds} 秒内未收到服务响应，请检查网络或服务端点是否可用。', {
+                seconds,
+              })
+            : t('响应超时：流式输出已中断（{seconds} 秒内未收到新内容），已保留已生成的内容。', {
+                seconds,
+              })
         );
         return;
       }
@@ -629,7 +651,11 @@ export class AIService {
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
-      onError(`网络异常：无法连接到服务端点（${message}）。请检查网络连接、Base URL 或跨域设置。`);
+      onError(
+        t('网络异常：无法连接到服务端点（{message}）。请检查网络连接、Base URL 或跨域设置。', {
+          message,
+        })
+      );
     } finally {
       clearTimer();
       if (this.activeAbortController === controller) {

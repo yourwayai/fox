@@ -35,7 +35,9 @@ import {
   Info,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
-import { SelectionContext, PromptActionType } from '../types';
+import { useI18n } from '../i18n/useI18n';
+import { StorageService } from '../services/storageService';
+import { Language, SelectionContext, PromptActionType } from '../types';
 import { MarkdownPre, InlineCode, isSafeLinkHref } from './CodeBlock';
 import { TableOfContents } from './TableOfContents';
 import { DocumentSearch } from './DocumentSearch';
@@ -200,7 +202,7 @@ const RenderedMarkdownBody: React.FC<RenderedMarkdownBodyProps> = memo(
 );
 RenderedMarkdownBody.displayName = 'RenderedMarkdownBody';
 
-const DEFAULT_SAMPLE_CONTENT = `# 欢迎使用 Fox 🦊
+const DEFAULT_SAMPLE_CONTENT_ZH = `# 欢迎使用 Fox 🦊
 
 Fox 是专为 **技术阅读、概念深剖与公式理解** 设计的 Markdown AI 伴读工具。
 
@@ -266,7 +268,82 @@ export async function parseSSE(stream: ReadableStream<Uint8Array>) {
 4. **AI 回答二次追问**：阅读左侧 AI 的解释时，划选不明白的词汇同样可一键发起深度追问！
 `;
 
+const DEFAULT_SAMPLE_CONTENT_EN = `# Welcome to Fox 🦊
+
+Fox is a Markdown AI reading companion built for **technical reading, deep concept breakdowns, and formula comprehension**.
+
+> “Whenever something is unclear, select it to get an explanation grounded in context — without losing your reading position.”
+
+---
+
+## 1. Math Rendering Demo (KaTeX)
+
+Fox renders both inline and block math, so academic papers and algorithm notes look seamless:
+
+- **Inline math**: mass–energy equivalence is $E = mc^2$, and the Gaussian normalization constant is $\\frac{1}{\\sigma \\sqrt{2\\pi}}$.
+- **Block math**: Euler's identity and the Cauchy–Schwarz inequality:
+
+$$e^{i\\pi} + 1 = 0$$
+
+$$\\left( \\sum_{k=1}^n a_k b_k \\right)^2 \\leq \\left( \\sum_{k=1}^n a_k^2 \\right) \\left( \\sum_{k=1}^n b_k^2 \\right)$$
+
+---
+
+## 2. Diagram Demo (Mermaid)
+
+When a code block is tagged \`mermaid\`, Fox compiles it into a crisp vector diagram on demand and lets you toggle the source with one click:
+
+\`\`\`mermaid
+flowchart LR
+    A["📖 Read the document"] --> B["✨ Select a tricky passage"]
+    B --> C{"💡 Reading actions"}
+    C -->|Analogy| D["Plain-language explanation"]
+    C -->|Reasoning| E["How it works underneath"]
+    C -->|Review| F["Code review & refactor"]
+    D & E & F --> G["📥 Export Markdown notes"]
+\`\`\`
+
+---
+
+## 3. Code Highlighting & Inline Markup
+
+Inline code (such as \`AIService.streamChat()\`) and fenced code blocks both get syntax highlighting and one-click copy:
+
+\`\`\`typescript
+// src/services/aiService.ts
+export interface ChatCompletionChunk {
+  id: string;
+  choices: Array<{
+    delta: { content?: string };
+    finish_reason: string | null;
+  }>;
+}
+
+export async function parseSSE(stream: ReadableStream<Uint8Array>) {
+  console.log("Fox streaming parser ready 🦊");
+}
+\`\`\`
+
+---
+
+## 4. Core Features at a Glance
+
+1. **Multi-dimensional reading actions**: select any text to trigger \`[Explain]\`, \`[Analogy]\`, \`[Deep Dive]\`, and \`[Review]\` presets;
+2. **Floating outline & in-document search**: click \`Outline\` in the top bar or press \`Cmd+F\` to jump across sections or search the whole document;
+3. **Precise reading-position restore**: pixel-accurate scroll positions are remembered and restored instantly when you switch documents;
+4. **Follow-up on AI answers**: while reading an explanation, select any unfamiliar term to ask a deeper follow-up question!
+`;
+
+function getSampleContent(language: Language): string {
+  return language === 'en' ? DEFAULT_SAMPLE_CONTENT_EN : DEFAULT_SAMPLE_CONTENT_ZH;
+}
+
+function getSampleDocName(language: Language): string {
+  return language === 'en' ? 'Welcome to Fox.md' : '欢迎体验 Fox.md';
+}
+
 export const MarkdownReader: React.FC = () => {
+  const { t, language } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const markdownBodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -364,7 +441,7 @@ export const MarkdownReader: React.FC = () => {
   const handleToggleEditMode = useCallback(() => {
     if (isEditMode) {
       if (isDirty) {
-        const confirmExit = window.confirm('当前有尚未保存的修改，确定退出编辑并放弃草稿吗？');
+        const confirmExit = window.confirm(t('当前有尚未保存的修改，确定退出编辑并放弃草稿吗？'));
         if (!confirmExit) return;
       }
       setIsEditMode(false);
@@ -424,7 +501,7 @@ export const MarkdownReader: React.FC = () => {
   const processFile = useCallback(
     (file: File) => {
       if (!file.name.endsWith('.md') && !file.name.endsWith('.markdown')) {
-        alert('请载入 .md 或 .markdown 格式的文件');
+        alert(t('请载入 .md 或 .markdown 格式的文件'));
         return;
       }
       const reader = new FileReader();
@@ -700,7 +777,9 @@ export const MarkdownReader: React.FC = () => {
     setSelectionBox((prev) => ({ ...prev, visible: false }));
     window.getSelection()?.removeAllRanges();
     void sendQuestion(
-      '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。',
+      t(
+        '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。'
+      ),
       { quoteOverride: quote }
     );
   };
@@ -718,16 +797,57 @@ export const MarkdownReader: React.FC = () => {
   // Load default welcome document on first launch
   useEffect(() => {
     if (!activeDocId) {
+      const sampleContent = getSampleContent(language);
       setActiveDocument({
         id: 'sample_readme',
-        name: '欢迎体验 Fox.md',
-        content: DEFAULT_SAMPLE_CONTENT,
-        contentHash: computeContentHash(DEFAULT_SAMPLE_CONTENT),
+        name: getSampleDocName(language),
+        content: sampleContent,
+        contentHash: computeContentHash(sampleContent),
         scrollProgress: 0,
         scrollTop: 0,
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDocId, setActiveDocument]);
+
+  // Keep the built-in welcome document in sync with the interface language.
+  // Only swaps untouched sample content so user edits are never overwritten.
+  useEffect(() => {
+    if (activeDocId !== 'sample_readme') return;
+    const state = useAppStore.getState();
+    const doc = state.activeDocument;
+    if (!doc || doc.id !== 'sample_readme') return;
+    if (doc.content !== DEFAULT_SAMPLE_CONTENT_ZH && doc.content !== DEFAULT_SAMPLE_CONTENT_EN) {
+      return;
+    }
+    if (state.isEditMode && state.editDraftContent !== doc.content) return;
+
+    const nextContent = getSampleContent(language);
+    const nextName = getSampleDocName(language);
+    if (doc.content === nextContent && doc.name === nextName) return;
+    const contentHash = computeContentHash(nextContent);
+
+    useAppStore.setState({
+      activeDocument: { ...doc, name: nextName, content: nextContent, contentHash },
+      ...(state.isEditMode ? { editDraftContent: nextContent } : {}),
+    });
+
+    if (state.recentDocs.some((d) => d.id === 'sample_readme')) {
+      StorageService.saveRecentDoc(
+        {
+          id: 'sample_readme',
+          name: nextName,
+          contentHash,
+          lastOpenedAt: Date.now(),
+          scrollProgress: state.readingProgress,
+          scrollTop: state.readingScrollTop,
+          contentPreview: nextContent.slice(0, 100),
+        },
+        nextContent
+      );
+      useAppStore.setState({ recentDocs: StorageService.getRecentDocs() });
+    }
+  }, [language, activeDocId]);
 
   return (
     <div
@@ -743,10 +863,10 @@ export const MarkdownReader: React.FC = () => {
             <ArrowDownToLine className="w-10 h-10" />
           </div>
           <h3 className="text-base font-semibold text-neutral-800 dark:text-neutral-100 mb-1">
-            释放鼠标即可载入文档
+            {t('释放鼠标即可载入文档')}
           </h3>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            支持标准 .md 或 .markdown 格式
+            {t('支持标准 .md 或 .markdown 格式')}
           </p>
         </div>
       )}
@@ -766,9 +886,9 @@ export const MarkdownReader: React.FC = () => {
             type="button"
             onClick={() => setIsDocDropdownOpen(!isDocDropdownOpen)}
             className="group flex items-center gap-1.5 text-sm font-semibold text-neutral-800 dark:text-neutral-100 hover:text-fox-darkOrange dark:hover:text-fox-orange transition-colors min-w-[72px] max-w-[240px] truncate select-none text-left"
-            title="点击切换最近打开的文档"
+            title={t('点击切换最近打开的文档')}
           >
-            <span className="truncate">{activeDocName || '未打开文档'}</span>
+            <span className="truncate">{activeDocName || t('未打开文档')}</span>
             <ChevronDown
               className={`w-3.5 h-3.5 text-neutral-400 group-hover:text-fox-darkOrange transition-transform flex-shrink-0 ${
                 isDocDropdownOpen ? 'rotate-180' : ''
@@ -777,7 +897,9 @@ export const MarkdownReader: React.FC = () => {
           </button>
 
           <span className="fox-reader-read-badge hidden md:inline-flex text-xs text-neutral-400 dark:text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded select-none flex-shrink-0 whitespace-nowrap">
-            {activeDocId ? `已读 ${Math.round(readingProgress || 0)}%` : '只读'}
+            {activeDocId
+              ? t('已读 {progress}%', { progress: Math.round(readingProgress || 0) })
+              : t('只读')}
           </span>
 
           {/* Optional Read-Only Sandbox / Edit Mode Toggle */}
@@ -792,19 +914,21 @@ export const MarkdownReader: React.FC = () => {
               }`}
               title={
                 isEditMode
-                  ? '点击退出编辑并恢复只读沙箱'
-                  : '当前为默认只读沙箱模式，点击开启轻量编辑'
+                  ? t('点击退出编辑并恢复只读沙箱')
+                  : t('当前为默认只读沙箱模式，点击开启轻量编辑')
               }
             >
               {isEditMode ? (
                 <>
                   <Pencil className="w-3 h-3" />
-                  <span className="fox-reader-edit-label">{isDirty ? '编辑中*' : '编辑中'}</span>
+                  <span className="fox-reader-edit-label">
+                    {isDirty ? t('编辑中*') : t('编辑中')}
+                  </span>
                 </>
               ) : (
                 <>
                   <Lock className="w-3 h-3" />
-                  <span className="fox-reader-edit-label">只读</span>
+                  <span className="fox-reader-edit-label">{t('只读')}</span>
                 </>
               )}
             </button>
@@ -819,13 +943,13 @@ export const MarkdownReader: React.FC = () => {
             >
               <div className="px-3 py-1.5 text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 flex items-center gap-1 border-b border-neutral-100 dark:border-neutral-800">
                 <Clock className="w-3.5 h-3.5" />
-                <span>最近阅读的文档 ({recentDocs.length})</span>
+                <span>{t('最近阅读的文档 ({count})', { count: recentDocs.length })}</span>
               </div>
 
               <div className="max-h-60 overflow-y-auto py-1">
                 {recentDocs.length === 0 ? (
                   <div className="px-3 py-4 text-center text-xs text-neutral-400 dark:text-neutral-500">
-                    暂无历史文档
+                    {t('暂无历史文档')}
                   </div>
                 ) : (
                   recentDocs.map((doc) => {
@@ -852,8 +976,10 @@ export const MarkdownReader: React.FC = () => {
                           <div className="truncate">
                             <div className="truncate text-xs">{doc.name}</div>
                             <div className="text-[10px] text-neutral-400 dark:text-neutral-500">
-                              进度 {Math.round(doc.scrollProgress)}% · 像素{' '}
-                              {Math.round(doc.scrollTop)}px
+                              {t('进度 {progress}% · 像素 {pixels}px', {
+                                progress: Math.round(doc.scrollProgress),
+                                pixels: Math.round(doc.scrollTop),
+                              })}
                             </div>
                           </div>
                         </div>
@@ -864,7 +990,7 @@ export const MarkdownReader: React.FC = () => {
                             e.stopPropagation();
                             removeRecentDocument(doc.id);
                           }}
-                          title="从历史中移除"
+                          title={t('从历史中移除')}
                           className="opacity-0 group-hover/item:opacity-100 p-1 text-neutral-400 hover:text-red-500 rounded transition-all"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -892,12 +1018,12 @@ export const MarkdownReader: React.FC = () => {
             }`}
             title={
               isWorkspaceOpen
-                ? '收起工作区侧边栏 (Cmd+Shift+E)'
-                : '展开工作区侧边栏 (Cmd+Shift+E)'
+                ? t('收起工作区侧边栏 (Cmd+Shift+E)')
+                : t('展开工作区侧边栏 (Cmd+Shift+E)')
             }
           >
             <FolderTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="fox-reader-action-label hidden lg:inline">工作区</span>
+            <span className="fox-reader-action-label hidden lg:inline">{t('工作区')}</span>
             {workspace && workspace.totalFiles > 0 && (
               <span className="fox-reader-count-badge text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {workspace.totalFiles}
@@ -914,10 +1040,10 @@ export const MarkdownReader: React.FC = () => {
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
-            title="查找正文 (Cmd+F / Ctrl+F)"
+            title={t('查找正文 (Cmd+F / Ctrl+F)')}
           >
             <Search className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="fox-reader-action-label hidden lg:inline">查找</span>
+            <span className="fox-reader-action-label hidden lg:inline">{t('查找')}</span>
           </button>
 
           {/* Table of Contents Toggle */}
@@ -929,10 +1055,10 @@ export const MarkdownReader: React.FC = () => {
                 ? 'bg-orange-50 dark:bg-orange-950/50 text-fox-darkOrange dark:text-fox-orange font-semibold'
                 : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
             }`}
-            title={isTocOpen ? '收起大纲 (Cmd+B / Cmd+T)' : '展开大纲 (Cmd+B / Cmd+T)'}
+            title={isTocOpen ? t('收起大纲 (Cmd+B / Cmd+T)') : t('展开大纲 (Cmd+B / Cmd+T)')}
           >
             <ListTree className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="fox-reader-action-label hidden md:inline">大纲</span>
+            <span className="fox-reader-action-label hidden md:inline">{t('大纲')}</span>
             {tocItems.length > 0 && (
               <span className="fox-reader-count-badge text-[10px] bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 px-1.5 py-0.2 rounded-full">
                 {tocItems.length}
@@ -956,11 +1082,11 @@ export const MarkdownReader: React.FC = () => {
           <button
             type="button"
             onClick={triggerOpenFolder}
-            title="打开本地文件夹作为工作区 (Cmd+Shift+O)"
+            title={t('打开本地文件夹作为工作区 (Cmd+Shift+O)')}
             className="flex items-center gap-1.5 px-2 lg:px-2.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
             <FolderOpen className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="fox-reader-action-label hidden xl:inline">打开文件夹</span>
+            <span className="fox-reader-action-label hidden xl:inline">{t('打开文件夹')}</span>
           </button>
 
           <input
@@ -977,11 +1103,11 @@ export const MarkdownReader: React.FC = () => {
           <button
             type="button"
             onClick={triggerOpenFile}
-            title="打开本地 Markdown 文件 (Cmd+O)"
+            title={t('打开本地 Markdown 文件 (Cmd+O)')}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-md transition-colors whitespace-nowrap flex-shrink-0"
           >
             <Upload className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400 flex-shrink-0" />
-            <span className="fox-reader-action-label hidden md:inline">打开文件</span>
+            <span className="fox-reader-action-label hidden md:inline">{t('打开文件')}</span>
           </button>
         </div>
       </div>
@@ -1002,10 +1128,13 @@ export const MarkdownReader: React.FC = () => {
                   isDirty ? 'bg-fox-orange animate-pulse' : 'bg-emerald-500'
                 }`}
               />
-              {isDirty ? '有未保存修改' : '内容已同步'}
+              {isDirty ? t('有未保存修改') : t('内容已同步')}
             </span>
             <span className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono">
-              {editDraftContent.split('\n').length} 行 · {editDraftContent.length} 字符
+              {t('{lines} 行 · {chars} 字符', {
+                lines: editDraftContent.split('\n').length,
+                chars: editDraftContent.length,
+              })}
             </span>
           </div>
 
@@ -1018,10 +1147,10 @@ export const MarkdownReader: React.FC = () => {
                   ? 'bg-orange-100/80 dark:bg-orange-950/60 text-fox-darkOrange dark:text-fox-orange'
                   : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800'
               }`}
-              title="切换源码 / 双栏实时预览"
+              title={t('切换源码 / 双栏实时预览')}
             >
               <Columns2 className="w-3.5 h-3.5" />
-              <span>双栏预览</span>
+              <span>{t('双栏预览')}</span>
             </button>
 
             {isDirty && (
@@ -1029,10 +1158,10 @@ export const MarkdownReader: React.FC = () => {
                 type="button"
                 onClick={() => setEditDraftContent(activeDocContent)}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
-                title="放弃未保存改动并恢复原内容"
+                title={t('放弃未保存改动并恢复原内容')}
               >
                 <Undo2 className="w-3.5 h-3.5" />
-                <span>还原</span>
+                <span>{t('还原')}</span>
               </button>
             )}
 
@@ -1040,10 +1169,10 @@ export const MarkdownReader: React.FC = () => {
               type="button"
               onClick={handleExportDraft}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors"
-              title="导出当前内容为 .md 文件"
+              title={t('导出当前内容为 .md 文件')}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>导出 .md</span>
+              <span>{t('导出 .md')}</span>
             </button>
 
             <button
@@ -1051,10 +1180,16 @@ export const MarkdownReader: React.FC = () => {
               onClick={() => void handleSaveEdit()}
               disabled={isSavingEdit || (!isDirty && !canWriteToDisk)}
               className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-semibold text-white bg-fox-orange hover:bg-fox-darkOrange transition-colors disabled:opacity-50"
-              title={canWriteToDisk ? '保存并写回本地源文件 (Cmd+S)' : '保存到当前会话 (Cmd+S)'}
+              title={canWriteToDisk ? t('保存并写回本地源文件 (Cmd+S)') : t('保存到当前会话 (Cmd+S)')}
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{isSavingEdit ? '保存中…' : canWriteToDisk ? '写回源文件' : '保存更改'}</span>
+              <span>
+                {isSavingEdit
+                  ? t('保存中…')
+                  : canWriteToDisk
+                    ? t('写回源文件')
+                    : t('保存更改')}
+              </span>
             </button>
 
             <button
@@ -1062,7 +1197,7 @@ export const MarkdownReader: React.FC = () => {
               onClick={handleToggleEditMode}
               className="px-2.5 py-1 rounded-md text-[11px] font-medium text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors"
             >
-              完成
+              {t('完成')}
             </button>
           </div>
         </div>
@@ -1077,9 +1212,11 @@ export const MarkdownReader: React.FC = () => {
           <div className="flex items-start gap-2 min-w-0">
             <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="font-semibold">检测到源文件已被外部程序修改，已停止写入以避免覆盖</div>
+              <div className="font-semibold">
+                {t('检测到源文件已被外部程序修改，已停止写入以避免覆盖')}
+              </div>
               <div className="text-amber-700 dark:text-amber-300/90">
-                请选择：覆盖（用当前编辑内容替换磁盘文件）· 重新载入（放弃本地修改，读取最新文件）· 合并（保留双方改动到草稿供检查）
+                {t('请选择：覆盖（用当前编辑内容替换磁盘文件）· 重新载入（放弃本地修改，读取最新文件）· 合并（保留双方改动到草稿供检查）')}
               </div>
             </div>
           </div>
@@ -1090,7 +1227,7 @@ export const MarkdownReader: React.FC = () => {
               disabled={isSavingEdit}
               className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-50 transition-colors"
             >
-              覆盖
+              {t('覆盖')}
             </button>
             <button
               type="button"
@@ -1098,7 +1235,7 @@ export const MarkdownReader: React.FC = () => {
               disabled={isSavingEdit}
               className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-amber-900 dark:text-amber-100 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
             >
-              重新载入
+              {t('重新载入')}
             </button>
             <button
               type="button"
@@ -1106,13 +1243,13 @@ export const MarkdownReader: React.FC = () => {
               disabled={isSavingEdit}
               className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-amber-900 dark:text-amber-100 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
             >
-              合并
+              {t('合并')}
             </button>
             <button
               type="button"
               onClick={() => dismissWriteConflict()}
               className="p-0.5 text-amber-600/70 hover:text-amber-900 dark:hover:text-amber-100 rounded"
-              title="关闭提示"
+              title={t('关闭提示')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1125,7 +1262,7 @@ export const MarkdownReader: React.FC = () => {
         <div className="px-4 py-1.5 border-b border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2 select-none flex-shrink-0">
           <div className="flex items-center gap-2">
             <Info className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-            <span>{editSaveNotice || '已应用 AI 修改建议到当前文档'}</span>
+            <span>{t(editSaveNotice || '已应用 AI 修改建议到当前文档')}</span>
             {lastPrePatchSnapshot && lastPrePatchSnapshot.docId === activeDocId && (
               <button
                 type="button"
@@ -1133,7 +1270,7 @@ export const MarkdownReader: React.FC = () => {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-200 font-semibold transition-colors"
               >
                 <Undo2 className="w-3 h-3" />
-                <span>撤销上次 Patch</span>
+                <span>{t('撤销上次 Patch')}</span>
               </button>
             )}
           </div>
@@ -1144,7 +1281,7 @@ export const MarkdownReader: React.FC = () => {
               dismissLastPatchBanner();
             }}
             className="p-0.5 text-emerald-600/70 hover:text-emerald-900 dark:hover:text-emerald-100 rounded"
-            title="关闭提示"
+            title={t('关闭提示')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1186,7 +1323,7 @@ export const MarkdownReader: React.FC = () => {
                   }
                 }}
                 spellCheck={false}
-                placeholder="在此轻量编辑 Markdown 原文… (Tab 缩进 · Cmd/Ctrl+S 保存)"
+                placeholder={t('在此轻量编辑 Markdown 原文… (Tab 缩进 · Cmd/Ctrl+S 保存)')}
                 className="w-full h-full p-6 bg-transparent resize-none font-mono text-[13px] leading-6 text-neutral-800 dark:text-neutral-100 focus:outline-none select-text"
               />
             </div>
@@ -1260,10 +1397,10 @@ export const MarkdownReader: React.FC = () => {
                 type="button"
                 onClick={() => handleTriggerAction(action.id)}
                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-200 hover:text-white whitespace-nowrap flex-shrink-0"
-                title={action.prompt}
+                title={t(action.prompt)}
               >
                 {renderActionIcon(action.icon)}
-                <span>{action.label}</span>
+                <span>{t(action.label)}</span>
               </button>
             ))}
 
@@ -1273,20 +1410,20 @@ export const MarkdownReader: React.FC = () => {
               type="button"
               onClick={handleAddToQuestion}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white whitespace-nowrap flex-shrink-0"
-              title="作为引用填入提问框自拟问题"
+              title={t('作为引用填入提问框自拟问题')}
             >
               <PlusCircle className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-              <span>加入提问</span>
+              <span>{t('加入提问')}</span>
             </button>
 
             <button
               type="button"
               onClick={handleSuggestEdit}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-emerald-300 hover:text-emerald-200 whitespace-nowrap flex-shrink-0"
-              title="让 AI 生成可差异对比并一键 Patch 回源文件的修改建议"
+              title={t('让 AI 生成可差异对比并一键 Patch 回源文件的修改建议')}
             >
               <FileDiff className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-              <span>修改建议</span>
+              <span>{t('修改建议')}</span>
             </button>
           </div>
         </div>

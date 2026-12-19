@@ -29,6 +29,7 @@ import {
   FileDiff,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useI18n } from '../i18n/useI18n';
 import { FoxMascot } from './FoxMascot';
 import { MarkdownPre, InlineCode, isSafeLinkHref } from './CodeBlock';
 import { PromptPreviewModal } from './PromptPreviewModal';
@@ -96,6 +97,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
     providerConfigs,
     activeConfigId,
   }) => {
+    const { t } = useI18n();
     const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
 
     return (
@@ -105,14 +107,14 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
           <div
             onClick={() => m.quote && onScrollToQuote(m.quote.text)}
             className="group/quote text-xs border-l-2 border-fox-orange bg-orange-50/70 dark:bg-orange-950/30 hover:bg-orange-100/80 dark:hover:bg-orange-900/40 p-2.5 rounded-r-md text-neutral-600 dark:text-neutral-300 mb-1 cursor-pointer transition-colors shadow-sm"
-            title="点击右侧平滑定位并高亮原文"
+            title={t('点击右侧平滑定位并高亮原文')}
           >
             <div className="flex items-center justify-between text-[10px] font-semibold text-fox-darkOrange dark:text-fox-orange uppercase mb-1">
               <span className="flex items-center gap-1">
                 <Quote className="w-3 h-3" />
-                选区引用
+                {t('选区引用')}
                 <span className="opacity-0 group-hover/quote:opacity-100 text-[10px] text-fox-darkOrange dark:text-fox-orange font-normal flex items-center gap-0.5 ml-1 transition-opacity">
-                  <LocateFixed className="w-3 h-3" /> 定位原文
+                  <LocateFixed className="w-3 h-3" /> {t('定位原文')}
                 </span>
               </span>
               {m.quote.headingPath && (
@@ -141,7 +143,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
               {m.status === 'streaming' && !m.content && (
                 <span className="inline-flex items-center gap-1.5 text-neutral-400 dark:text-neutral-500 italic">
                   <span className="w-1.5 h-1.5 rounded-full bg-fox-orange animate-ping" />
-                  思考并组织回答中…
+                  {t('思考并组织回答中…')}
                 </span>
               )}
 
@@ -162,9 +164,9 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                 <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 rounded-lg flex items-start gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <div className="flex-1">
-                    <p className="font-medium">回答未完成（已手动停止）</p>
+                    <p className="font-medium">{t('回答未完成（已手动停止）')}</p>
                     <p className="text-[10px] opacity-80 mt-0.5 leading-relaxed">
-                      已停止接收后续内容；模型服务端可能仍在继续生成并计费，请留意用量。
+                      {t('已停止接收后续内容；模型服务端可能仍在继续生成并计费，请留意用量。')}
                     </p>
                     <button
                       type="button"
@@ -172,7 +174,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                       className="mt-1 flex items-center gap-1 text-[11px] underline hover:text-amber-800 dark:hover:text-amber-300"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      重新生成回答
+                      {t('重新生成回答')}
                     </button>
                   </div>
                 </div>
@@ -183,14 +185,14 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                 <div className="mt-2 p-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 rounded-lg flex items-start gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <div className="flex-1">
-                    <p className="font-medium">{m.errorMessage || '请求失败'}</p>
+                    <p className="font-medium">{m.errorMessage || t('请求失败')}</p>
                     <button
                       type="button"
                       onClick={onRetry}
                       className="mt-1 flex items-center gap-1 text-[11px] underline hover:text-red-700 dark:hover:text-red-300"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      重试（保留原上下文）
+                      {t('重试（保留原上下文）')}
                     </button>
                   </div>
                 </div>
@@ -212,16 +214,16 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                           }
                         }}
                         className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 px-1 py-0.5 rounded text-neutral-400 hover:text-fox-darkOrange dark:hover:text-fox-orange hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                        title="换模型重新生成本条回答"
+                        title={t('换模型重新生成本条回答')}
                       >
                         <RotateCcw className="w-2.5 h-2.5" />
-                        <span>换模型重答</span>
+                        <span>{t('换模型重答')}</span>
                       </button>
 
                       {isModelMenuOpen && providerConfigs.length > 1 && (
                         <div className="absolute left-0 bottom-full mb-1 w-44 bg-white dark:bg-[#1E1E22] border border-neutral-200 dark:border-neutral-700 rounded-lg shadow-lg py-1 z-30 fox-pop-in">
                           <div className="px-2 py-1 text-[9px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider border-b border-neutral-100 dark:border-neutral-800">
-                            选择模型重新回答
+                            {t('选择模型重新回答')}
                           </div>
                           {providerConfigs.map((cfg) => (
                             <button
@@ -255,10 +257,10 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                       type="button"
                       onClick={() => onOpenPatch(m.id, m.content, precedingQuoteText)}
                       className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 px-1.5 py-0.5 rounded text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 font-medium"
-                      title="可视化对比原文差异并一键 Patch 回文档"
+                      title={t('可视化对比原文差异并一键 Patch 回文档')}
                     >
                       <FileDiff className="w-3 h-3" />
-                      <span>对比采纳</span>
+                      <span>{t('对比采纳')}</span>
                     </button>
                   )}
 
@@ -270,12 +272,12 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                     {isCopied ? (
                       <>
                         <Check className="w-3 h-3 text-emerald-500" />
-                        <span className="text-emerald-500 font-medium">已复制</span>
+                        <span className="text-emerald-500 font-medium">{t('已复制')}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3 h-3" />
-                        <span>复制</span>
+                        <span>{t('复制')}</span>
                       </>
                     )}
                   </button>
@@ -296,10 +298,13 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
                   <AlertTriangle className="w-2.5 h-2.5 flex-shrink-0" />
                   <span>
                     {m.historyTrimmedCount >= (m.historyTotalCount ?? m.historyTrimmedCount)
-                      ? `历史已按预算裁剪：省略全部 ${m.historyTrimmedCount} 条早期对话`
-                      : `历史已按预算裁剪：省略早期 ${m.historyTrimmedCount} 条（共 ${
-                          m.historyTotalCount ?? m.historyTrimmedCount
-                        } 条）`}
+                      ? t('历史已按预算裁剪：省略全部 {count} 条早期对话', {
+                          count: m.historyTrimmedCount,
+                        })
+                      : t('历史已按预算裁剪：省略早期 {omitted} 条（共 {total} 条）', {
+                          omitted: m.historyTrimmedCount,
+                          total: m.historyTotalCount ?? m.historyTrimmedCount,
+                        })}
                   </span>
                 </div>
               )}
@@ -313,6 +318,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = memo(
 ChatMessageBubble.displayName = 'ChatMessageBubble';
 
 export const ChatPanel: React.FC = () => {
+  const { t, language } = useI18n();
   // Fine-grained Zustand subscriptions
   const messages = useAppStore((s) => s.messages);
   const activeQuote = useAppStore((s) => s.activeQuote);
@@ -320,7 +326,7 @@ export const ChatPanel: React.FC = () => {
   const draftQuestion = useAppStore((s) => s.draftQuestion);
   const isPreviewOpen = useAppStore((s) => s.isPreviewOpen);
   const foxEarState = useAppStore((s) => s.foxEarState);
-  const activeDocName = useAppStore((s) => s.activeDocument?.name || '当前文档');
+  const activeDocName = useAppStore((s) => s.activeDocument?.name) || t('当前文档');
   const activeDocContent = useAppStore((s) => s.activeDocument?.content || '');
   const readingProgress = useAppStore((s) => s.readingProgress);
   const contentUpdatedNotice = useAppStore((s) => s.contentUpdatedNotice);
@@ -407,10 +413,11 @@ export const ChatPanel: React.FC = () => {
       quote: activeQuote,
       userQuestion:
         draftQuestion.trim() ||
-        (activeQuote ? '请解释这段内容的核心含义及背景。' : '请总结这篇文档的核心内容。'),
+        (activeQuote ? t('请解释这段内容的核心含义及背景。') : t('请总结这篇文档的核心内容。')),
       history: messages,
       budget,
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeDocName,
     activeDocContent,
@@ -420,6 +427,7 @@ export const ChatPanel: React.FC = () => {
     draftQuestion,
     messages,
     budget,
+    language,
   ]);
 
   const handleCopy = useCallback((id: string, text: string) => {
@@ -517,12 +525,14 @@ export const ChatPanel: React.FC = () => {
     window.getSelection()?.removeAllRanges();
 
     void sendQuestion(
-      `针对上述回答中提到的「${term}」，请做更深入的概念拆解与原理说明，并举具体实例辅助理解。`,
+      t('针对上述回答中提到的「{term}」，请做更深入的概念拆解与原理说明，并举具体实例辅助理解。', {
+        term,
+      }),
       {
         quoteOverride: {
           id: `asst_quote_${Date.now()}`,
           text: term,
-          headingPath: 'AI 回答深度追问',
+          headingPath: t('AI 回答深度追问'),
         },
       }
     );
@@ -534,7 +544,7 @@ export const ChatPanel: React.FC = () => {
     setActiveQuote({
       id: `asst_quote_${Date.now()}`,
       text: term,
-      headingPath: 'AI 回答引用',
+      headingPath: t('AI 回答引用'),
     });
     setAsstSelectionBox({ visible: false, x: 0, y: 0, text: '' });
     window.getSelection()?.removeAllRanges();
@@ -544,23 +554,27 @@ export const ChatPanel: React.FC = () => {
   // Export conversation to Markdown note
   const handleExportChat = () => {
     if (messages.length === 0) return;
-    const dateStr = new Date().toLocaleString('zh-CN');
+    const dateStr = new Date().toLocaleString(language === 'en' ? 'en-US' : 'zh-CN');
 
-    let md = `# Fox 伴读问答笔记 · 《${activeDocName}》\n\n`;
-    md += `> 📅 导出时间：${dateStr}  \n`;
-    md += `> 🤖 伴读模型：${config?.model || '默认 AI'}  \n\n`;
+    let md = t('# Fox 伴读问答笔记 · {doc}\n\n', { doc: activeDocName });
+    md += t('> 📅 导出时间：{date}  \n', { date: dateStr });
+    md += t('> 🤖 伴读模型：{model}  \n\n', { model: config?.model || t('默认 AI') });
     md += `---\n\n`;
 
     messages.forEach((m, idx) => {
       if (m.role === 'user') {
-        md += `### 💬 读者提问 #${Math.floor(idx / 2) + 1}\n\n`;
+        md += t('### 💬 读者提问 #{index}\n\n', { index: Math.floor(idx / 2) + 1 });
         if (m.quote) {
-          md += `> 📍 **参考选区**${m.quote.headingPath ? `（${m.quote.headingPath}）` : ''}：  \n`;
+          md += t('> 📍 **参考选区**{heading}：  \n', {
+            heading: m.quote.headingPath
+              ? t('（{path}）', { path: m.quote.headingPath })
+              : '',
+          });
           md += `> ${m.quote.text.replace(/\n/g, '\n> ')}\n\n`;
         }
         md += `${m.content}\n\n`;
       } else if (m.role === 'assistant') {
-        md += `### 🦊 Fox 回答\n\n`;
+        md += t('### 🦊 Fox 回答\n\n');
         md += `${m.content}\n\n`;
         md += `---\n\n`;
       }
@@ -571,7 +585,7 @@ export const ChatPanel: React.FC = () => {
     const link = document.createElement('a');
     link.href = url;
     const cleanFileName = activeDocName.replace(/\.md$|\.markdown$/i, '');
-    link.download = `Fox问答笔记_${cleanFileName}_${Date.now()}.md`;
+    link.download = `${t('Fox问答笔记')}_${cleanFileName}_${Date.now()}.md`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -579,13 +593,15 @@ export const ChatPanel: React.FC = () => {
   };
 
   const canSendNow = Boolean(draftQuestion.trim() || activeQuote);
+  const themeLabel =
+    theme === 'system' ? t('跟随系统') : theme === 'dark' ? t('深色模式') : t('浅色模式');
 
   return (
     <div className="flex flex-col w-full min-w-0 h-full bg-[#FBFBFA] dark:bg-[#111113] border-r border-neutral-200 dark:border-neutral-800 select-text transition-colors duration-150">
       {/* Top Header */}
       <div
         data-tauri-drag-region="deep"
-        className={`fox-chat-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 px-3 sm:px-4 ${
+        className={`fox-chat-header min-w-0 h-12 border-b border-neutral-200 dark:border-neutral-800 pr-3 sm:pr-4 ${
           isTauriApp() && !isWorkspaceOpen ? 'pl-20' : 'pl-3 sm:pl-4'
         } flex items-center justify-between gap-2 bg-white/70 dark:bg-[#111113]/70 backdrop-blur-sm z-10 flex-shrink-0 select-none`}
       >
@@ -596,7 +612,13 @@ export const ChatPanel: React.FC = () => {
           <FoxMascot
             earState={foxEarState}
             scrollProgress={readingProgress}
-            onClick={triggerFocusInput}
+            onClick={() => {
+              if (foxEarState === 'unconfigured') {
+                setIsSettingsOpen(true, 'model');
+              } else {
+                triggerFocusInput();
+              }
+            }}
           />
         </div>
 
@@ -604,8 +626,11 @@ export const ChatPanel: React.FC = () => {
           {config && (
             <button
               type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              title={`当前模型：${config.name} (${config.model}) · 点击管理配置 (Cmd+,)`}
+              onClick={() => setIsSettingsOpen(true, 'model')}
+              title={t('当前模型：{name} ({model}) · 点击管理配置 (Cmd+,)', {
+                name: config.name,
+                model: config.model,
+              })}
               className="fox-chat-model-badge hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 max-w-[120px] truncate transition-colors"
             >
               {config.model}
@@ -616,7 +641,7 @@ export const ChatPanel: React.FC = () => {
           <button
             type="button"
             onClick={handleCycleTheme}
-            title={`主题模式：${theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色模式' : '浅色模式'}（点击切换）`}
+            title={t('主题模式：{theme}（点击切换）', { theme: themeLabel })}
             className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-md transition-colors"
           >
             {theme === 'dark' ? (
@@ -633,7 +658,7 @@ export const ChatPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={handleExportChat}
-                title="导出问答笔记为 Markdown (.md)"
+                title={t('导出问答笔记为 Markdown (.md)')}
                 className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-fox-darkOrange dark:hover:text-fox-orange hover:bg-orange-50 dark:hover:bg-orange-950/40 rounded-md transition-colors"
               >
                 <Download className="w-4 h-4" />
@@ -641,7 +666,7 @@ export const ChatPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={clearMessages}
-                title="清空当前会话"
+                title={t('清空当前会话')}
                 className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-md transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
@@ -651,8 +676,8 @@ export const ChatPanel: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setIsSettingsOpen(true)}
-            title="配置 AI 服务"
+            onClick={() => setIsSettingsOpen(true, 'model')}
+            title={t('配置 AI 服务')}
             className="p-1.5 text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-md transition-colors"
           >
             <Settings className="w-4 h-4" />
@@ -665,13 +690,13 @@ export const ChatPanel: React.FC = () => {
         <div className="mx-3 mt-2.5 px-3 py-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-lg text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2 select-none fox-pop-in">
           <div className="flex items-center gap-1.5">
             <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-            <span>检测到文档内容已更新，上方历史回答可能基于旧版本内容。</span>
+            <span>{t('检测到文档内容已更新，上方历史回答可能基于旧版本内容。')}</span>
           </div>
           <button
             type="button"
             onClick={dismissContentUpdatedNotice}
             className="p-0.5 text-amber-500 hover:text-amber-800 dark:hover:text-amber-200 rounded"
-            title="关闭提示"
+            title={t('关闭提示')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -688,7 +713,7 @@ export const ChatPanel: React.FC = () => {
           <div className="h-full flex flex-col items-center justify-center text-center px-6 select-none text-neutral-400 dark:text-neutral-500 space-y-3">
             <Quote className="w-8 h-8 text-neutral-300 dark:text-neutral-600" />
             <p className="text-xs leading-relaxed max-w-[240px]">
-              在右侧选中任意段落即可触发多维伴读指令；阅读 AI 回答时划词也能直接二次追问！
+              {t('在右侧选中任意段落即可触发多维伴读指令；阅读 AI 回答时划词也能直接二次追问！')}
             </p>
           </div>
         ) : (
@@ -733,20 +758,20 @@ export const ChatPanel: React.FC = () => {
               type="button"
               onClick={handleClarifyAsstConcept}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-orange-300 hover:text-orange-200 whitespace-nowrap flex-shrink-0"
-              title="对该概念发起深入二次追问"
+              title={t('对该概念发起深入二次追问')}
             >
               <Sparkles className="w-3.5 h-3.5 text-fox-orange flex-shrink-0" />
-              <span>追问此概念</span>
+              <span>{t('追问此概念')}</span>
             </button>
             <div className="w-[1px] h-3.5 bg-neutral-600 mx-0.5 flex-shrink-0" />
             <button
               type="button"
               onClick={handleAddAsstQuoteToInput}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium hover:bg-neutral-700/80 rounded-lg transition-colors text-neutral-300 hover:text-white whitespace-nowrap flex-shrink-0"
-              title="作为引用填入提问框"
+              title={t('作为引用填入提问框')}
             >
               <PlusCircle className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-              <span>引用</span>
+              <span>{t('引用')}</span>
             </button>
           </div>
         </div>
@@ -760,7 +785,7 @@ export const ChatPanel: React.FC = () => {
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-1.5 text-[10px] font-semibold text-fox-darkOrange dark:text-fox-orange uppercase">
                 <Quote className="w-3 h-3" />
-                <span>附带选区上下文</span>
+                <span>{t('附带选区上下文')}</span>
                 {activeQuote.headingPath && (
                   <span className="text-neutral-400 dark:text-neutral-500 font-normal truncate max-w-[160px]">
                     · {activeQuote.headingPath}
@@ -770,7 +795,7 @@ export const ChatPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveQuote(null)}
-                title="移除本次引用"
+                title={t('移除本次引用')}
                 className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded transition-colors"
               >
                 <X className="w-3.5 h-3.5" />
@@ -785,14 +810,16 @@ export const ChatPanel: React.FC = () => {
                 onClick={() => {
                   shouldAutoScrollRef.current = true;
                   void sendQuestion(
-                    '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。'
+                    t(
+                      '请针对选中的原文提出优化建议，并在回答中使用 ```markdown 代码块给出可直接替换原文的完整修改版本，随后简要说明改动要点。'
+                    )
                   );
                 }}
                 disabled={isGenerating}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium border border-emerald-200/70 dark:border-emerald-800/50 transition-colors disabled:opacity-50"
               >
                 <FileDiff className="w-3 h-3" />
-                <span>生成可采纳的修改建议</span>
+                <span>{t('生成可采纳的修改建议')}</span>
               </button>
             </div>
           </div>
@@ -804,8 +831,10 @@ export const ChatPanel: React.FC = () => {
             <div className="flex items-center gap-1.5 min-w-0">
               <AlertTriangle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
               <span className="text-[11px] leading-tight">
-                当前范围预估 <strong>{currentBudgetInfo.estimatedTokens}T</strong>，超出预算 (
-                {currentBudgetInfo.budget}T)。
+                {t('当前范围预估 {estimated}T，超出预算 ({budget}T)。', {
+                  estimated: currentBudgetInfo.estimatedTokens,
+                  budget: currentBudgetInfo.budget,
+                })}
               </span>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
@@ -815,7 +844,7 @@ export const ChatPanel: React.FC = () => {
                   onClick={() => setDocScopeMode('viewport_section')}
                   className="text-[11px] font-semibold text-fox-darkOrange dark:text-fox-orange underline hover:opacity-80"
                 >
-                  仅发当前章节
+                  {t('仅发当前章节')}
                 </button>
               )}
               <button
@@ -823,7 +852,7 @@ export const ChatPanel: React.FC = () => {
                 onClick={() => setIsPreviewOpen(true)}
                 className="text-[11px] font-medium underline hover:text-red-800 dark:hover:text-red-200"
               >
-                详情
+                {t('详情')}
               </button>
             </div>
           </div>
@@ -834,7 +863,7 @@ export const ChatPanel: React.FC = () => {
           <div className="flex items-center gap-1.5 min-w-0">
             {activeQuote ? (
               <span className="truncate max-w-[160px] text-fox-darkOrange dark:text-fox-orange font-medium">
-                范围：选区上下文
+                {t('范围：选区上下文')}
               </span>
             ) : (
               <button
@@ -842,12 +871,12 @@ export const ChatPanel: React.FC = () => {
                 onClick={() =>
                   setDocScopeMode(docScopeMode === 'full_doc' ? 'viewport_section' : 'full_doc')
                 }
-                title="无选区时点击切换发送范围：完整文档全文 / 当前阅读位置章节"
+                title={t('无选区时点击切换发送范围：完整文档全文 / 当前阅读位置章节')}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-600 dark:text-neutral-300 transition-colors truncate max-w-[175px]"
               >
                 <BookOpen className="w-3 h-3 text-fox-orange flex-shrink-0" />
                 <span className="truncate">
-                  {docScopeMode === 'full_doc' ? '范围：文档全文' : '范围：当前章节'}
+                  {docScopeMode === 'full_doc' ? t('范围：文档全文') : t('范围：当前章节')}
                 </span>
               </button>
             )}
@@ -863,7 +892,11 @@ export const ChatPanel: React.FC = () => {
                   ? 'text-red-600 dark:text-red-400 font-semibold'
                   : 'text-neutral-500 dark:text-neutral-400'
               }`}
-              title={`预算预估: ${currentBudgetInfo.estimatedTokens} / ${currentBudgetInfo.budget} Tokens (${currentBudgetInfo.budgetPercentage}%)`}
+              title={t('预算预估: {estimated} / {budget} Tokens ({percent}%)', {
+                estimated: currentBudgetInfo.estimatedTokens,
+                budget: currentBudgetInfo.budget,
+                percent: currentBudgetInfo.budgetPercentage,
+              })}
             >
               <div className="w-12 h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden flex">
                 <div
@@ -881,10 +914,10 @@ export const ChatPanel: React.FC = () => {
               type="button"
               onClick={() => setIsPreviewOpen(true)}
               className="flex items-center gap-1 text-neutral-500 dark:text-neutral-400 hover:text-fox-darkOrange dark:hover:text-fox-orange hover:underline transition-colors"
-              title="查看完整发送给 AI 的 Prompt 与预估 Tokens"
+              title={t('查看完整发送给 AI 的 Prompt 与预估 Tokens')}
             >
               <Eye className="w-3 h-3" />
-              <span>发送预览</span>
+              <span>{t('发送预览')}</span>
             </button>
           </div>
         </div>
@@ -912,8 +945,8 @@ export const ChatPanel: React.FC = () => {
             }}
             placeholder={
               activeQuote
-                ? '围绕选中的内容提问… (Enter / Cmd+Enter 发送)'
-                : '围绕当前文档提问… (Enter / Cmd+Enter 发送)'
+                ? t('围绕选中的内容提问… (Enter / Cmd+Enter 发送)')
+                : t('围绕当前文档提问… (Enter / Cmd+Enter 发送)')
             }
             className="flex-1 min-w-0 bg-transparent resize-none text-xs text-neutral-800 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-none max-h-28 py-0.5"
           />
@@ -922,7 +955,7 @@ export const ChatPanel: React.FC = () => {
             <button
               type="button"
               onClick={stopGeneration}
-              title="停止回答"
+              title={t('停止回答')}
               className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-900 dark:bg-neutral-700 dark:hover:bg-neutral-600 text-white transition-colors flex-shrink-0"
             >
               <Square className="w-3.5 h-3.5" />
@@ -934,8 +967,8 @@ export const ChatPanel: React.FC = () => {
               disabled={!canSendNow}
               title={
                 currentBudgetInfo.isOverBudget
-                  ? '超出预算，点击查看并调整范围'
-                  : '发送问题 (Enter / Cmd+Enter)'
+                  ? t('超出预算，点击查看并调整范围')
+                  : t('发送问题 (Enter / Cmd+Enter)')
               }
               className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${
                 canSendNow

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpCircle, Download, ExternalLink, Loader2, X } from 'lucide-react';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { isTauriApp, openExternal } from '../utils/tauriBridge';
+import { useI18n } from '../i18n/useI18n';
 
 const RELEASES_URL = 'https://github.com/yourwayai/fox/releases/latest';
 /** Let the first paint and reading restore settle before touching the network. */
@@ -20,6 +21,7 @@ type UpdatePhase = 'available' | 'downloading' | 'installing' | 'error';
  * in `tauri.conf.json` before anything is installed.
  */
 export const UpdatePrompt: React.FC = () => {
+  const { t, language } = useI18n();
   const [update, setUpdate] = useState<Update | null>(null);
   const [phase, setPhase] = useState<UpdatePhase>('available');
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +97,7 @@ export const UpdatePrompt: React.FC = () => {
   const releasedAt = update.date ? new Date(update.date) : null;
   const releasedLabel =
     releasedAt && !Number.isNaN(releasedAt.getTime())
-      ? releasedAt.toLocaleDateString('zh-CN')
+      ? releasedAt.toLocaleDateString(language === 'zh' ? 'zh-CN' : 'en-US')
       : null;
   const busy = phase === 'downloading' || phase === 'installing';
 
@@ -116,18 +118,18 @@ export const UpdatePrompt: React.FC = () => {
               id="fox-update-title"
               className="text-sm font-semibold text-neutral-900 dark:text-neutral-100"
             >
-              发现新版本 v{update.version}
+              {t('发现新版本 v{version}', { version: update.version })}
             </h2>
             <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              当前 v{update.currentVersion}
-              {releasedLabel ? ` · 发布于 ${releasedLabel}` : ''}
+              {t('当前 v{version}', { version: update.currentVersion })}
+              {releasedLabel ? ` · ${t('发布于 {date}', { date: releasedLabel })}` : ''}
             </p>
           </div>
           {!busy && (
             <button
               type="button"
               onClick={dismiss}
-              aria-label="稍后更新"
+              aria-label={t('稍后更新')}
               className="rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600 dark:hover:bg-neutral-800 dark:hover:text-neutral-300"
             >
               <X className="h-4 w-4" />
@@ -152,20 +154,22 @@ export const UpdatePrompt: React.FC = () => {
               </div>
               <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
                 {percent === null
-                  ? '正在下载更新…'
-                  : `正在下载更新… ${percent}%`}
+                  ? t('正在下载更新…')
+                  : t('正在下载更新… {percent}%', { percent: percent ?? 0 })}
               </p>
             </div>
           )}
           {phase === 'installing' && (
             <p className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              正在安装，完成后应用会自动重启…
+              {t('正在安装，完成后应用会自动重启…')}
             </p>
           )}
           {phase === 'error' && (
             <p className="text-xs text-red-600 dark:text-red-400" role="alert">
-              更新失败：{error || '未知错误'}。你可以稍后重试，或前往 Releases 手动下载。
+              {t('更新失败：{error}。你可以稍后重试，或前往 Releases 手动下载。', {
+                error: error || t('未知错误'),
+              })}
             </p>
           )}
         </div>
@@ -177,7 +181,7 @@ export const UpdatePrompt: React.FC = () => {
             className="inline-flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            查看更新说明
+            {t('查看更新说明')}
           </button>
           <div className="flex items-center gap-2">
             <button
@@ -186,7 +190,7 @@ export const UpdatePrompt: React.FC = () => {
               disabled={busy}
               className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 disabled:opacity-50 dark:text-neutral-300 dark:hover:bg-neutral-800"
             >
-              稍后
+              {t('稍后')}
             </button>
             <button
               type="button"
@@ -199,7 +203,7 @@ export const UpdatePrompt: React.FC = () => {
               ) : (
                 <Download className="h-3.5 w-3.5" />
               )}
-              {phase === 'error' ? '重试更新' : busy ? '更新中…' : '立即更新'}
+              {phase === 'error' ? t('重试更新') : busy ? t('更新中…') : t('立即更新')}
             </button>
           </div>
         </div>

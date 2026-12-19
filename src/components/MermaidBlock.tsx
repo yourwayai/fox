@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Check, Code, Eye, AlertCircle, Loader2 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { sanitizeMermaidSvg } from '../utils/mermaidSecurity';
+import { useI18n } from '../i18n/useI18n';
 
 interface MermaidBlockProps {
   code: string;
@@ -29,6 +30,7 @@ async function getMermaid(isDark: boolean) {
 }
 
 export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
+  const { t } = useI18n();
   const [svgHtml, setSvgHtml] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -102,7 +104,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
           {loading && (
             <span className="flex items-center gap-1 text-[10px] text-neutral-400">
               <Loader2 className="w-3 h-3 animate-spin" />
-              渲染中
+              {t('渲染中')}
             </span>
           )}
         </div>
@@ -112,17 +114,17 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
             type="button"
             onClick={() => setShowCode(!showCode)}
             className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors"
-            title={showCode ? '切换到图表渲染' : '查看原始 Mermaid 源码'}
+            title={showCode ? t('切换到图表渲染') : t('查看原始 Mermaid 源码')}
           >
             {showCode ? (
               <>
                 <Eye className="w-3.5 h-3.5 text-neutral-500" />
-                <span>图表</span>
+                <span>{t('图表')}</span>
               </>
             ) : (
               <>
                 <Code className="w-3.5 h-3.5 text-neutral-500" />
-                <span>源码</span>
+                <span>{t('源码')}</span>
               </>
             )}
           </button>
@@ -131,17 +133,17 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
             type="button"
             onClick={handleCopy}
             className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors"
-            title="复制代码"
+            title={t('复制代码')}
           >
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-500" />
-                <span className="text-emerald-500 font-medium">已复制</span>
+                <span className="text-emerald-500 font-medium">{t('已复制')}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                <span>复制</span>
+                <span>{t('复制')}</span>
               </>
             )}
           </button>
@@ -154,7 +156,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({ code }) => {
           {error && (
             <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-              <span>语法尚未闭合或解析异常，已自动切换为源码显示</span>
+              <span>{t('语法尚未闭合或解析异常，已自动切换为源码显示')}</span>
             </div>
           )}
           <pre className="p-4 overflow-x-auto text-[13px] font-mono leading-relaxed bg-[#1A1D24] text-neutral-200 !m-0">

@@ -1,4 +1,11 @@
-import { ProviderConfig, ChatMessage, RecentDocumentMeta, ThemeMode, PromptAction } from '../types';
+import {
+  ProviderConfig,
+  ChatMessage,
+  RecentDocumentMeta,
+  ThemeMode,
+  Language,
+  PromptAction,
+} from '../types';
 import { DEFAULT_PROMPT_ACTIONS } from '../utils/contextExtractor';
 import { IStorageAdapter } from './storage/types';
 import { LocalStorageAdapter } from './storage/localStorageAdapter';
@@ -20,6 +27,7 @@ let currentAdapter: IStorageAdapter = idbAdapter;
 // Synchronous memory cache populated immediately from localStorage
 class MemoryCache {
   theme: ThemeMode = 'system';
+  language: Language = 'zh';
   tocOpen: boolean = false;
   reduceMotion: boolean = false;
   activeConfigId: string | null = null;
@@ -44,6 +52,9 @@ class MemoryCache {
       if (typeof window === 'undefined' || !window.localStorage) return;
       const t = localStorage.getItem('fox_theme');
       if (t === 'light' || t === 'dark' || t === 'system') this.theme = t;
+
+      const lang = localStorage.getItem('fox_language');
+      if (lang === 'zh' || lang === 'en') this.language = lang;
 
       this.tocOpen = localStorage.getItem('fox_toc_open') === 'true';
 
@@ -138,6 +149,17 @@ export class StorageService {
     memory.theme = theme;
     localFallback.saveTheme(theme);
     currentAdapter.saveTheme(theme).catch(() => {});
+  }
+
+  public static getLanguage(): Language {
+    return memory.language;
+  }
+
+  public static saveLanguage(language: Language): void {
+    memory.language = language;
+    try {
+      localStorage.setItem('fox_language', language);
+    } catch {}
   }
 
   public static getTocOpen(): boolean {
@@ -479,4 +501,3 @@ export class StorageService {
 
 // Start async initialization
 initPromise = initAsyncStorage();
-

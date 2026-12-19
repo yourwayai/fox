@@ -850,6 +850,224 @@ async function scenarioMouseDrag(browser, baseUrl) {
   }
 }
 
+/// Scenario — Unconfigured prompt opens the AI settings tab ------------------
+
+async function scenarioUnconfiguredPrompt(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'unconfigured-prompt', { width: 1280, height: 800 }
+  );
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+
+    // Force the unconfigured state and leave the settings tab on "general" so
+    // the click has to switch the tab, not merely reopen the last one.
+    await seedStore(page, {
+      providerConfigs: [],
+      activeConfigId: null,
+      foxEarState: 'unconfigured',
+      isSettingsOpen: false,
+      settingsTab: 'general',
+    });
+
+    const prompt = page.getByText('需配置 AI 服务').first();
+    await prompt.waitFor({ timeout: 10_000 });
+    await prompt.click();
+
+    await page.getByText(/API Base URL/).first().waitFor({ timeout: 5_000 });
+    const modelTabClass = await page
+      .getByRole('button', { name: 'AI 模型与服务' })
+      .getAttribute('class');
+    assert.ok(
+      modelTabClass?.includes('border-fox-orange'),
+      'clicking the unconfigured prompt must activate the AI model tab'
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario — English switch: whole UI renders in English and persists ----------
+
+async function scenarioLanguageSwitch(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(
+    browser, baseUrl, 'english-switch', { width: 1280, height: 800 }
+  );
+  const assertNoCjk = (text, where, allow = []) => {
+    let cleaned = text;
+    for (const token of allow) cleaned = cleaned.split(token).join('');
+    const match = cleaned.match(/[\u4e00-\u9fff]+/);
+    assert.equal(match, null, `${where} still contains Chinese text: "${match?.[0]}"`);
+  };
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+
+    const now = Date.now();
+    await seedStore(page, {
+      activeDocument: {
+        id: 'doc_i18n',
+        name: 'i18n-fixture.md',
+        content: '# English fixture\n\nHello **world** from the reader.',
+        contentHash: 'hash_i18n_fixture',
+        scrollProgress: 0,
+        scrollTop: 0,
+      },
+      readingProgress: 0,
+      docScopeMode: 'full_doc',
+      activeQuote: null,
+      draftQuestion: '',
+      providerConfigs: [
+        {
+          id: 'cfg_i18n',
+          name: 'I18n Provider',
+          baseUrl: 'https://api.example.com/v1',
+          apiKey: 'sk-i18n-test',
+          model: 'i18n-model',
+          contextBudget: 8192,
+        },
+      ],
+      activeConfigId: 'cfg_i18n',
+      foxEarState: 'ready',
+      messages: [
+        { id: 'u_i18n', role: 'user', content: 'Summarize the fixture.', createdAt: now - 1, status: 'done' },
+        {
+          id: 'a_i18n',
+          role: 'assistant',
+          content: 'Assistant reply body.',
+          createdAt: now,
+          status: 'done',
+          modelName: 'i18n-model',
+        },
+      ],
+      isSettingsOpen: true,
+      settingsTab: 'general',
+    });
+
+    // 1) Switch to English from Settings → Appearance & Privacy
+    await page.getByText('Fox 偏好设置').waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: 'English' }).click();
+    await page.getByText('Fox Preferences').waitFor({ timeout: 5000 });
+
+    const settingsText = await page.locator('.fox-pop-in').innerText();
+    for (const expected of [
+      'Fox Preferences',
+      'AI Model & Service',
+      'Selection Actions',
+      'Appearance & Privacy',
+      'Interface language:',
+      'Appearance theme:',
+      'System',
+      'Light',
+      'Dark',
+    ]) {
+      assert.ok(settingsText.includes(expected), `settings modal missing English label "${expected}"`);
+    }
+    // The only Chinese left in the modal is the language button label itself.
+    assertNoCjk(settingsText, 'settings modal (English)', ['中文']);
+
+    // Selection actions tab: built-in labels and quick presets render in English
+    await page.getByRole('button', { name: /Selection Actions/ }).click();
+    await page.getByText('Selection toolbar actions').waitFor({ timeout: 5000 });
+    const actionsText = await page.locator('.fox-pop-in').innerText();
+    for (const expected of [
+      'Selection toolbar actions',
+      'Explain',
+      'Analogy',
+      'Deep Dive',
+      'Review',
+      'Popular action ideas',
+      'Translate',
+      'Key Points',
+      'Polish',
+    ]) {
+      assert.ok(actionsText.includes(expected), `actions tab missing "${expected}"`);
+    }
+    assertNoCjk(actionsText, 'actions tab (English)', ['中文']);
+
+    // 2) Close settings and verify the main shell, chat and reader render in English
+    await seedStore(page, { isSettingsOpen: false, settingsTab: 'model' });
+    const bodyText = await page.locator('body').innerText();
+    for (const expected of ['Ready', 'Send preview', 'Assistant reply body.']) {
+      assert.ok(bodyText.includes(expected), `main UI missing "${expected}"`);
+    }
+    assertNoCjk(bodyText, 'main UI (English)');
+
+    const placeholder = await page.locator('textarea').first().getAttribute('placeholder');
+    assert.match(placeholder || '', /Ask about this document/, `chat placeholder not English: ${placeholder}`);
+
+    const readerHeaderVisible = await page.locator('.fox-reader-header').innerText();
+    for (const expected of ['i18n-fixture.md', 'Read-only']) {
+      assert.ok(readerHeaderVisible.includes(expected), `reader header missing "${expected}": ${readerHeaderVisible}`);
+    }
+    // Action labels / read badge are collapsed by container queries in the split
+    // layout, so assert their text through textContent (titles are attributes).
+    const readerHeaderAll = await page.locator('.fox-reader-header').textContent();
+    for (const expected of ['0% read', 'Workspace', 'Find', 'Outline', 'Open file']) {
+      assert.ok(readerHeaderAll?.includes(expected), `reader header missing "${expected}": ${readerHeaderAll}`);
+    }
+    assertNoCjk(readerHeaderAll || '', 'reader header (English)');
+
+    // 3) Prompt preview modal: chrome, labels and assembled payload are English
+    await page.getByRole('button', { name: 'Send preview' }).click();
+    await page.getByText('Preview of content to send').waitFor({ timeout: 5000 });
+    const previewText = await page.locator('.fox-pop-in').innerText();
+    for (const expected of [
+      'Preview of content to send',
+      'System Directive',
+      'Assembled Context & Question',
+      'You are Fox, a calm, friendly',
+      '[Reference document]',
+      '[Send scope]: full document',
+      'History: 2',
+    ]) {
+      assert.ok(previewText.includes(expected), `preview modal missing "${expected}"`);
+    }
+    assertNoCjk(previewText, 'prompt preview modal (English)');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByText('Preview of content to send').waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 4) Persistence: localStorage, <html lang>, document title; survives a reload
+    const persisted = await page.evaluate(() => ({
+      stored: localStorage.getItem('fox_language'),
+      lang: document.documentElement.lang,
+      title: document.title,
+    }));
+    assert.equal(persisted.stored, 'en', 'language choice must persist in localStorage');
+    assert.equal(persisted.lang, 'en', '<html lang> must update');
+    assert.equal(persisted.title, 'Fox · Markdown AI Reading Companion', 'document title must localize');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.fox-chat-header').waitFor({ timeout: 20_000 });
+    await page.waitForFunction(
+      () => document.documentElement.lang === 'en' && document.title.includes('Reading Companion'),
+      { timeout: 5000 }
+    );
+    const reloadedText = await page.locator('body').innerText();
+    assert.ok(
+      reloadedText.includes('AI service required') && reloadedText.includes('Send preview'),
+      `reloaded app must stay English: ${reloadedText.slice(0, 200)}`
+    );
+    assertNoCjk(reloadedText, 'reloaded main UI (English)');
+
+    // 5) Switch back to Chinese from the same control
+    await seedStore(page, { isSettingsOpen: true, settingsTab: 'general' });
+    await page.getByText('Fox Preferences').waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: '中文' }).click();
+    await page.getByText('Fox 偏好设置').waitFor({ timeout: 5000 });
+    const restored = await page.evaluate(() => ({
+      stored: localStorage.getItem('fox_language'),
+      lang: document.documentElement.lang,
+      title: document.title,
+    }));
+    assert.equal(restored.stored, 'zh');
+    assert.equal(restored.lang, 'zh-CN');
+    assert.equal(restored.title, 'Fox · Markdown AI 伴读助手');
+  } finally {
+    await context.close();
+  }
+}
+
 // Runner -----------------------------------------------------------------------
 
 async function main() {
@@ -885,7 +1103,9 @@ async function main() {
     ['Reader header layout: narrow pane keeps title and edit toggle clear of actions', scenarioReaderHeaderLayout],
     ['Mobile tab layout: single-pane 对话/阅读 switch and one-line image gate buttons', scenarioMobileTabLayout],
     ['Mouse drag: splitter resize and reader text selection', scenarioMouseDrag],
+    ['Unconfigured prompt: mascot status opens the AI settings tab', scenarioUnconfiguredPrompt],
     ['Spec alignment: HTTPS rule, fee hint, trimmed history notice and stop marker', scenarioSpecAlignment],
+    ['English switch: whole UI, modals, notices and presets render in English', scenarioLanguageSwitch],
   ];
 
   let passed = 0;

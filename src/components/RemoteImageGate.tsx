@@ -2,6 +2,7 @@ import React, { useState, memo } from 'react';
 import { ShieldAlert, ShieldCheck, Eye, AlertTriangle } from 'lucide-react';
 import { resolveMarkdownImageSrc } from '../utils/tauriBridge';
 import { isRemoteImageUrl, extractImageHostname, isImageDomainTrusted } from '../utils/security';
+import { useI18n } from '../i18n/useI18n';
 
 export interface RemoteImageGateProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src?: string;
@@ -35,6 +36,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
     className,
     ...props
   }) => {
+    const { t } = useI18n();
     const [localAllowed, setLocalAllowed] = useState(false);
     const [hasError, setHasError] = useState(false);
 
@@ -72,7 +74,9 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
             <span className="flex items-center gap-2 min-w-0 truncate">
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="truncate">
-                外链图片加载失败：{alt ? `“${alt}”` : hostname || resolvedSrc}
+                {t('外链图片加载失败：{source}', {
+                  source: alt ? `“${alt}”` : hostname || resolvedSrc,
+                })}
               </span>
             </span>
             <button
@@ -80,7 +84,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
               onClick={() => setHasError(false)}
               className="px-2.5 py-1 text-[11px] font-medium rounded bg-neutral-200 dark:bg-neutral-700 hover:bg-neutral-300 dark:hover:bg-neutral-600 text-neutral-800 dark:text-neutral-200 shrink-0 transition-colors"
             >
-              重试
+              {t('重试')}
             </button>
           </span>
         );
@@ -119,10 +123,10 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
             <span className="block min-w-0">
               <span className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                  外链图片已拦截
+                  {t('外链图片已拦截')}
                 </span>
                 <span className="text-[10px] text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/40 px-1.5 py-0.5 rounded font-medium">
-                  防信标追踪
+                  {t('防信标追踪')}
                 </span>
                 {hostname && (
                   <span
@@ -137,7 +141,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                 className="block text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 truncate"
                 title={alt || resolvedSrc}
               >
-                {alt ? `图片描述：“${alt}”` : resolvedSrc}
+                {alt ? t('图片描述：“{alt}”', { alt }) : resolvedSrc}
               </span>
             </span>
           </span>
@@ -152,10 +156,10 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                 onAllowImage?.(resolvedSrc);
               }}
               className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-neutral-800 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-700 shadow-sm transition-colors whitespace-nowrap shrink-0"
-              title="单次加载这张图片"
+              title={t('单次加载这张图片')}
             >
               <Eye className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-              <span>加载此图</span>
+              <span>{t('加载此图')}</span>
             </button>
 
             {hostname && (
@@ -166,10 +170,10 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                   onTrustDomain?.(hostname);
                 }}
                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 transition-colors whitespace-nowrap shrink-0"
-                title={`信任并自动加载来自 ${hostname} 的所有图片`}
+                title={t('信任并自动加载来自 {hostname} 的所有图片', { hostname })}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>信任域名</span>
+                <span>{t('信任域名')}</span>
               </button>
             )}
 
@@ -178,9 +182,9 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
                 type="button"
                 onClick={onAllowAllDocImages}
                 className="px-2 py-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors whitespace-nowrap shrink-0"
-                title="放行本文档内所有的外链图片"
+                title={t('放行本文档内所有的外链图片')}
               >
-                全部放行
+                {t('全部放行')}
               </button>
             )}
           </span>

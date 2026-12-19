@@ -30,7 +30,7 @@ export const BUNDLE_BUDGET = {
   entryJsGz: 130,
   /** Entry + preloaded `vendor-*` JS chunks (KB gz). */
   firstLoadJsGz: 320,
-  /** Any eagerly loaded JS chunk that is not lazy-loaded on demand (KB gz). */
+  /** Any non-entry eagerly loaded JS chunk (e.g. vendor-*) (KB gz). */
   eagerChunkGz: 110,
   /** Any lazy chunk loaded on demand by mermaid / elk / cytoscape (KB gz). */
   lazyChunkGz: 500,
@@ -150,8 +150,12 @@ export function evaluateBundleBudget(distDir, budget = BUNDLE_BUDGET) {
   }
 
   // 3. Per-chunk budgets: eager chunks vs. lazily loaded chunks.
+  // The entry chunk has its own budget (entryJsGz, step 1); skip it here so it
+  // is not double-penalized against the stricter eager cap meant for vendor chunks.
+  const entryJsSet = new Set(entryJs);
   for (const r of rows) {
     if (r.f.endsWith('.css')) continue;
+    if (entryJsSet.has(r.f)) continue;
     if (isLazy(r.f)) {
       if (r.gz / KB > budget.lazyChunkGz) {
         violations.push(`lazy chunk ${r.f} is ${fmt(r.gz)} gz > cap ${budget.lazyChunkGz} KB`);

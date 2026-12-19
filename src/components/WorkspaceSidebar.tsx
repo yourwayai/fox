@@ -17,6 +17,7 @@ import {
   FolderX,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useI18n } from '../i18n/useI18n';
 import { WorkspaceNode } from '../types';
 import {
   filterWorkspaceTree,
@@ -135,6 +136,7 @@ const WorkspaceTreeItem: React.FC<WorkspaceTreeItemProps> = React.memo(
 WorkspaceTreeItem.displayName = 'WorkspaceTreeItem';
 
 export const WorkspaceSidebar: React.FC = () => {
+  const { t } = useI18n();
   const workspace = useAppStore((s) => s.workspace);
   const isWorkspaceOpen = useAppStore((s) => s.isWorkspaceOpen);
   const isWorkspaceLoading = useAppStore((s) => s.isWorkspaceLoading);
@@ -248,7 +250,7 @@ export const WorkspaceSidebar: React.FC = () => {
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-700 dark:text-neutral-200 truncate">
           {!isTauriApp() && <FolderTree className="w-3.5 h-3.5 text-fox-orange flex-shrink-0" />}
-          <span className="truncate">工作区</span>
+          <span className="truncate">{t('工作区')}</span>
         </div>
 
         <div className="flex items-center gap-0.5 flex-shrink-0">
@@ -260,8 +262,8 @@ export const WorkspaceSidebar: React.FC = () => {
               className="p-1.5 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 rounded-md transition-colors disabled:opacity-50"
               title={
                 workspace.isWebSession
-                  ? '重新选择文件夹'
-                  : '重新扫描目录'
+                  ? t('重新选择文件夹')
+                  : t('重新扫描目录')
               }
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isWorkspaceLoading ? 'animate-spin' : ''}`} />
@@ -271,7 +273,7 @@ export const WorkspaceSidebar: React.FC = () => {
             type="button"
             onClick={triggerOpenFolder}
             className="p-1.5 text-neutral-500 hover:text-fox-darkOrange dark:text-neutral-400 dark:hover:text-fox-orange hover:bg-neutral-200/70 dark:hover:bg-neutral-800 rounded-md transition-colors"
-            title="打开/切换文件夹 (Cmd+Shift+O)"
+              title={t('打开/切换文件夹 (Cmd+Shift+O)')}
           >
             <FolderPlus className="w-3.5 h-3.5" />
           </button>
@@ -280,7 +282,7 @@ export const WorkspaceSidebar: React.FC = () => {
               type="button"
               onClick={closeWorkspace}
               className="p-1.5 text-neutral-400 hover:text-red-500 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 rounded-md transition-colors"
-              title="关闭当前工作区"
+              title={t('关闭当前工作区')}
             >
               <FolderX className="w-3.5 h-3.5" />
             </button>
@@ -289,7 +291,7 @@ export const WorkspaceSidebar: React.FC = () => {
             type="button"
             onClick={() => setIsWorkspaceOpen(false)}
             className="p-1.5 text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100 hover:bg-neutral-200/70 dark:hover:bg-neutral-800 rounded-md transition-colors"
-            title="收起工作区侧边栏 (Cmd+Shift+E)"
+              title={t('收起工作区侧边栏 (Cmd+Shift+E)')}
           >
             <PanelLeftClose className="w-3.5 h-3.5" />
           </button>
@@ -303,10 +305,10 @@ export const WorkspaceSidebar: React.FC = () => {
             <FolderTree className="w-5 h-5" />
           </div>
           <h3 className="text-xs font-semibold text-neutral-800 dark:text-neutral-100 mb-1.5">
-            打开本地知识库文件夹
+            {t('打开本地知识库文件夹')}
           </h3>
           <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400 mb-4">
-            自动递归索引目录内的 Markdown 文档，一键切换阅读并保持各篇独立伴读会话。
+            {t('自动递归索引目录内的 Markdown 文档，一键切换阅读并保持各篇独立伴读会话。')}
           </p>
           <button
             type="button"
@@ -314,7 +316,7 @@ export const WorkspaceSidebar: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-fox-orange hover:bg-fox-darkOrange rounded-lg shadow-sm transition-colors"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>选择文件夹</span>
+            <span>{t('选择文件夹')}</span>
           </button>
         </div>
       ) : (
@@ -337,7 +339,7 @@ export const WorkspaceSidebar: React.FC = () => {
                   type="button"
                   onClick={handleToggleExpandAll}
                   className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors"
-                  title={isAllExpanded ? '全部折叠' : '全部展开'}
+              title={isAllExpanded ? t('全部折叠') : t('全部展开')}
                 >
                   {isAllExpanded ? (
                     <ChevronsDownUp className="w-3.5 h-3.5" />
@@ -358,7 +360,7 @@ export const WorkspaceSidebar: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="过滤 Markdown 文件…"
+              placeholder={t('过滤 Markdown 文件…')}
                   className="w-full pl-8 pr-6 py-1 text-xs bg-white dark:bg-neutral-800/70 text-neutral-800 dark:text-neutral-200 rounded-lg border border-neutral-200/80 dark:border-neutral-700/60 focus:ring-1 focus:ring-fox-orange focus:border-fox-orange focus:outline-none"
                 />
                 {searchQuery && (
@@ -366,7 +368,7 @@ export const WorkspaceSidebar: React.FC = () => {
                     type="button"
                     onClick={() => setSearchQuery('')}
                     className="absolute right-2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 p-0.5"
-                    title="清空过滤"
+              title={t('清空过滤')}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -388,8 +390,8 @@ export const WorkspaceSidebar: React.FC = () => {
             {filteredNodes.length === 0 ? (
               <div className="px-3 py-8 text-center text-xs text-neutral-400 dark:text-neutral-500">
                 {searchQuery
-                  ? '没有匹配的 Markdown 文件'
-                  : '该文件夹下暂未找到 .md / .markdown 文件'}
+                ? t('没有匹配的 Markdown 文件')
+                : t('该文件夹下暂未找到 .md / .markdown 文件')}
               </div>
             ) : (
               filteredNodes.map((node) => (
@@ -412,7 +414,7 @@ export const WorkspaceSidebar: React.FC = () => {
           {workspace.truncated && (
             <div className="px-3 py-1.5 bg-amber-50/90 dark:bg-amber-950/30 border-t border-amber-200/70 dark:border-amber-900/50 text-[10px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
               <AlertTriangle className="w-3 h-3 flex-shrink-0" />
-              <span>已达单次索引上限 (5000 文件)</span>
+            <span>{t('已达单次索引上限 (5000 文件)')}</span>
             </div>
           )}
         </>

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { TocItem } from '../types';
 import { X, Search, ListTree, ChevronRight } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 
 interface TableOfContentsProps {
   items: TocItem[];
@@ -15,6 +16,7 @@ export const TableOfContents: React.FC<TableOfContentsProps> = ({
   onNavigate,
   onClose,
 }) => {
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const activeItemRef = useRef<HTMLButtonElement | null>(null);
 
@@ -40,13 +42,13 @@ export const TableOfContents: React.FC<TableOfContentsProps> = ({
       <div className="h-12 px-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-2 text-neutral-800 dark:text-neutral-100 font-semibold text-xs">
           <ListTree className="w-4 h-4 text-fox-orange" />
-          <span>文档大纲 ({items.length})</span>
+          <span>{t('文档大纲')} ({items.length})</span>
         </div>
         <button
           type="button"
           onClick={onClose}
           className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-          title="关闭大纲"
+          title={t('关闭大纲')}
         >
           <X className="w-4 h-4" />
         </button>
@@ -61,7 +63,7 @@ export const TableOfContents: React.FC<TableOfContentsProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="快速过滤章节…"
+              placeholder={t('快速过滤章节…')}
               className="w-full pl-8 pr-2.5 py-1 text-xs bg-neutral-100 dark:bg-neutral-800/60 text-neutral-800 dark:text-neutral-200 rounded-lg border-0 focus:ring-1 focus:ring-fox-orange focus:outline-none"
             />
             {searchQuery && (
@@ -81,7 +83,7 @@ export const TableOfContents: React.FC<TableOfContentsProps> = ({
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
         {filteredItems.length === 0 ? (
           <div className="p-6 text-center text-xs text-neutral-400">
-            {searchQuery ? '无匹配章节' : '文档中暂未包含标题'}
+            {searchQuery ? t('无匹配章节') : t('文档中暂未包含标题')}
           </div>
         ) : (
           filteredItems.map((item) => {

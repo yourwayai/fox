@@ -19,8 +19,10 @@ import {
   applyPatchToDocument,
 } from '../utils/markdownPatch';
 import { isTauriApp } from '../utils/tauriBridge';
+import { useI18n } from '../i18n/useI18n';
 
 export const DiffPatchModal: React.FC = () => {
+  const { t } = useI18n();
   const pendingPatchModal = useAppStore((s) => s.pendingPatchModal);
   const activeDocument = useAppStore((s) => s.activeDocument);
   const closePatchModal = useAppStore((s) => s.closePatchModal);
@@ -115,18 +117,21 @@ export const DiffPatchModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-neutral-800 dark:text-neutral-100 truncate">
-                AI 修改建议差异确认 · {activeDocument.name}
+                {t('AI 修改建议差异确认 · {name}', { name: activeDocument.name })}
               </h2>
               <div className="flex items-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
                 {targetSpan && patchScope === 'matched' ? (
                   <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                    已匹配原文第 {targetSpan.startLine}–{targetSpan.endLine} 行
+                    {t('已匹配原文第 {start}–{end} 行', {
+                      start: targetSpan.startLine,
+                      end: targetSpan.endLine,
+                    })}
                   </span>
                 ) : (
                   <span className="text-amber-600 dark:text-amber-400 font-medium">
                     {pendingPatchModal.quoteText
-                      ? '未自动匹配选区，当前为全文替换模式'
-                      : '无选区上下文，当前为全文对比模式'}
+                      ? t('未自动匹配选区，当前为全文替换模式')
+                      : t('无选区上下文，当前为全文对比模式')}
                   </span>
                 )}
                 <span>·</span>
@@ -144,7 +149,7 @@ export const DiffPatchModal: React.FC = () => {
             type="button"
             onClick={closePatchModal}
             className="p-1.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 rounded-lg transition-colors"
-            title="关闭 (Esc)"
+            title={t('关闭 (Esc)')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -164,7 +169,10 @@ export const DiffPatchModal: React.FC = () => {
                       : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
                   }`}
                 >
-                  仅替换匹配段落 (L{targetSpan.startLine}–L{targetSpan.endLine})
+                  {t('仅替换匹配段落 (L{start}–L{end})', {
+                    start: targetSpan.startLine,
+                    end: targetSpan.endLine,
+                  })}
                 </button>
                 <button
                   type="button"
@@ -175,7 +183,7 @@ export const DiffPatchModal: React.FC = () => {
                       : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
                   }`}
                 >
-                  替换全文
+                  {t('替换全文')}
                 </button>
               </div>
             )}
@@ -190,7 +198,7 @@ export const DiffPatchModal: React.FC = () => {
               }`}
             >
               <Pencil className="w-3 h-3" />
-              <span>{isEditingProposed ? '收起微调' : '微调建议内容'}</span>
+              <span>{isEditingProposed ? t('收起微调') : t('微调建议内容')}</span>
             </button>
 
             {proposedText !== extracted.suggestedText && (
@@ -198,10 +206,10 @@ export const DiffPatchModal: React.FC = () => {
                 type="button"
                 onClick={() => setProposedText(extracted.suggestedText)}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                title="还原为 AI 原始提取内容"
+                title={t('还原为 AI 原始提取内容')}
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>还原建议</span>
+                <span>{t('还原建议')}</span>
               </button>
             )}
           </div>
@@ -218,7 +226,7 @@ export const DiffPatchModal: React.FC = () => {
               }`}
             >
               <AlignJustify className="w-3 h-3" />
-              <span>合并视图</span>
+              <span>{t('合并视图')}</span>
             </button>
             <button
               type="button"
@@ -230,7 +238,7 @@ export const DiffPatchModal: React.FC = () => {
               }`}
             >
               <Columns2 className="w-3 h-3" />
-              <span>双栏对照</span>
+              <span>{t('双栏对照')}</span>
             </button>
           </div>
         </div>
@@ -240,10 +248,14 @@ export const DiffPatchModal: React.FC = () => {
           <div className="px-5 py-3 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-[#131316]">
             <div className="flex items-center justify-between mb-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
               <span>
-                微调待写入内容（当前来源：
-                {extracted.source === 'code_block' ? 'AI Markdown 代码块' : 'AI 回复正文'}）
+                {t('微调待写入内容（当前来源：{source}）', {
+                  source:
+                    extracted.source === 'code_block'
+                      ? t('AI Markdown 代码块')
+                      : t('AI 回复正文'),
+                })}
               </span>
-              <span className="font-mono">{proposedText.length} 字符</span>
+              <span className="font-mono">{t('{count} 字符', { count: proposedText.length })}</span>
             </div>
             <textarea
               value={proposedText}
@@ -258,7 +270,7 @@ export const DiffPatchModal: React.FC = () => {
         <div className="flex-1 overflow-auto bg-[#FAFAFA] dark:bg-[#111113] font-mono text-xs select-text">
           {!hasChanges ? (
             <div className="p-10 text-center text-neutral-400 dark:text-neutral-500">
-              目标区间与建议内容完全一致，暂无可应用差异。
+              {t('目标区间与建议内容完全一致，暂无可应用差异。')}
             </div>
           ) : viewMode === 'unified' ? (
             <div className="divide-y divide-neutral-200/40 dark:divide-neutral-800/40">
@@ -300,7 +312,7 @@ export const DiffPatchModal: React.FC = () => {
             <div className="grid grid-cols-2 divide-x divide-neutral-200 dark:divide-neutral-800 min-h-full">
               <div className="overflow-x-auto">
                 <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500 bg-neutral-100 dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-800">
-                  修改前 (原文)
+                  {t('修改前 (原文)')}
                 </div>
                 {diffResult.lines
                   .filter((l) => l.type !== 'added')
@@ -324,7 +336,7 @@ export const DiffPatchModal: React.FC = () => {
               </div>
               <div className="overflow-x-auto">
                 <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500 bg-neutral-100 dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-800">
-                  修改后 (AI 建议)
+                  {t('修改后 (AI 建议)')}
                 </div>
                 {diffResult.lines
                   .filter((l) => l.type !== 'removed')
@@ -354,7 +366,7 @@ export const DiffPatchModal: React.FC = () => {
         {errorMsg && (
           <div className="px-5 py-2 bg-red-50 dark:bg-red-950/40 border-t border-red-200 dark:border-red-900/60 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{errorMsg}</span>
+            <span>{t(errorMsg)}</span>
           </div>
         )}
 
@@ -364,8 +376,10 @@ export const DiffPatchModal: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-emerald-500 flex-shrink-0" />
             <span>
               {canWriteToDisk
-                ? `只读沙箱保护：点击确认后将写入 ${activeDocument.filePath}`
-                : '当前文档为会话/Web 视图：确认后将更新阅读区内容（可随时导出 .md）'}
+                ? t('只读沙箱保护：点击确认后将写入 {path}', {
+                    path: activeDocument.filePath || '',
+                  })
+                : t('当前文档为会话/Web 视图：确认后将更新阅读区内容（可随时导出 .md）')}
             </span>
           </div>
 
@@ -375,7 +389,7 @@ export const DiffPatchModal: React.FC = () => {
               onClick={closePatchModal}
               className="px-3.5 py-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg transition-colors"
             >
-              取消
+              {t('取消')}
             </button>
             <button
               type="button"
@@ -384,7 +398,7 @@ export const DiffPatchModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-lg transition-colors disabled:opacity-50"
             >
               <FileEdit className="w-3.5 h-3.5" />
-              <span>放入编辑草稿</span>
+              <span>{t('放入编辑草稿')}</span>
             </button>
             <button
               type="button"
@@ -395,10 +409,10 @@ export const DiffPatchModal: React.FC = () => {
               <Check className="w-3.5 h-3.5" />
               <span>
                 {isApplying
-                  ? '写入中…'
+                  ? t('写入中…')
                   : canWriteToDisk
-                    ? '确认并 Patch 回源文件'
-                    : '确认应用到文档'}
+                    ? t('确认并 Patch 回源文件')
+                    : t('确认应用到文档')}
               </span>
             </button>
           </div>

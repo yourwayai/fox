@@ -13,6 +13,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { PromptPreviewInfo } from '../services/aiService';
+import { useI18n } from '../i18n/useI18n';
 
 interface PromptPreviewModalProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
   onClearHistory,
   onRemoveQuote,
 }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
@@ -57,7 +59,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
           <div className="flex items-center gap-2">
             <Eye className="w-4 h-4 text-fox-orange" />
             <h3 className="text-sm font-semibold text-neutral-800 dark:text-neutral-100">
-              本次发送内容预览
+              {t('本次发送内容预览')}
             </h3>
             <span
               className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${
@@ -89,7 +91,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                 ) : (
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 )}
-                {isOver ? '上下文超出预算' : '预算消耗健康'}
+                {isOver ? t('上下文超出预算') : t('预算消耗健康')}
               </span>
               <span
                 className={`font-semibold ${
@@ -98,7 +100,10 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                     : 'text-neutral-600 dark:text-neutral-300'
                 }`}
               >
-                {previewInfo.budgetPercentage}% (预估 {previewInfo.estimatedTokens} Tokens)
+                {t('{percentage}% (预估 {tokens} Tokens)', {
+                  percentage: previewInfo.budgetPercentage,
+                  tokens: previewInfo.estimatedTokens,
+                })}
               </span>
             </div>
 
@@ -109,21 +114,21 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                   width: `${Math.min(100, (previewInfo.systemTokens / previewInfo.budget) * 100)}%`,
                 }}
                 className="bg-blue-400"
-                title={`系统指令: ~${previewInfo.systemTokens} Tokens`}
+                title={t('系统指令: ~{tokens} Tokens', { tokens: previewInfo.systemTokens })}
               />
               <div
                 style={{
                   width: `${Math.min(100, (previewInfo.userTokens / previewInfo.budget) * 100)}%`,
                 }}
                 className="bg-fox-orange"
-                title={`当前范围与提问: ~${previewInfo.userTokens} Tokens`}
+                title={t('当前范围与提问: ~{tokens} Tokens', { tokens: previewInfo.userTokens })}
               />
               <div
                 style={{
                   width: `${Math.min(100, (previewInfo.historyTokens / previewInfo.budget) * 100)}%`,
                 }}
                 className={isOver ? 'bg-red-500' : 'bg-neutral-400 dark:bg-neutral-500'}
-                title={`历史对话: ~${previewInfo.historyTokens} Tokens`}
+                title={t('历史对话: ~{tokens} Tokens', { tokens: previewInfo.historyTokens })}
               />
             </div>
 
@@ -131,12 +136,12 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             <div className="flex items-center justify-between text-[10px] text-neutral-400 dark:text-neutral-400 pt-1">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-blue-400 inline-block" /> 指令 ~
+                  <span className="w-2 h-2 rounded-full bg-blue-400 inline-block" /> {t('指令')} ~
                   {previewInfo.systemTokens}
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-fox-orange inline-block" /> 正文/选区 ~
-                  {previewInfo.userTokens}
+                  <span className="w-2 h-2 rounded-full bg-fox-orange inline-block" />{' '}
+                  {t('正文/选区')} ~{previewInfo.userTokens}
                 </span>
                 <span className="flex items-center gap-1">
                   <span
@@ -144,7 +149,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                       isOver ? 'bg-red-500' : 'bg-neutral-400 dark:bg-neutral-500'
                     }`}
                   />{' '}
-                  历史 ~{previewInfo.historyTokens}
+                  {t('历史')} ~{previewInfo.historyTokens}
                 </span>
               </div>
             </div>
@@ -153,7 +158,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             {isOver && (
               <div className="mt-2 pt-2 border-t border-red-200/60 dark:border-red-900/60 flex flex-col gap-2 bg-red-50/60 dark:bg-red-950/40 p-2.5 rounded-lg text-red-700 dark:text-red-300">
                 <span className="text-[11px] leading-tight">
-                  当前发送规模超出设定的上下文预算，请选择精简方式（Fox 绝不静默截断内容）：
+                  {t('当前发送规模超出设定的上下文预算，请选择精简方式（Fox 绝不静默截断内容）：')}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   {previewInfo.scopeMode === 'full_doc' && onSwitchToViewportSection && (
@@ -163,7 +168,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                       className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-fox-orange text-white hover:bg-fox-darkOrange rounded transition-colors"
                     >
                       <BookOpen className="w-3 h-3" />
-                      改发当前阅读章节（推荐）
+                      {t('改发当前阅读章节（推荐）')}
                     </button>
                   )}
                   {previewInfo.historyCount > 0 && onClearHistory && (
@@ -172,7 +177,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                       onClick={onClearHistory}
                       className="px-2.5 py-1 text-[11px] bg-white dark:bg-neutral-800 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors"
                     >
-                      清空历史对话
+                      {t('清空历史对话')}
                     </button>
                   )}
                   {previewInfo.scopeMode === 'selection' && onRemoveQuote && (
@@ -181,7 +186,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                       onClick={onRemoveQuote}
                       className="px-2.5 py-1 text-[11px] bg-white dark:bg-neutral-800 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors"
                     >
-                      移除长选区
+                      {t('移除长选区')}
                     </button>
                   )}
                 </div>
@@ -195,8 +200,17 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
               <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
               <span className="leading-relaxed">
                 {previewInfo.historyCount > 0
-                  ? `为适配上下文预算，已省略最早的 ${previewInfo.historyTrimmedCount} 条历史对话（共 ${previewInfo.historyTotalCount} 条，本次仅发送最近 ${previewInfo.historyCount} 条）。`
-                  : `为适配上下文预算，已省略全部 ${previewInfo.historyTotalCount} 条历史对话，本次仅发送当前问题。`}
+                  ? t(
+                      '为适配上下文预算，已省略最早的 {omitted} 条历史对话（共 {total} 条，本次仅发送最近 {kept} 条）。',
+                      {
+                        omitted: previewInfo.historyTrimmedCount,
+                        total: previewInfo.historyTotalCount,
+                        kept: previewInfo.historyCount,
+                      }
+                    )
+                  : t('为适配上下文预算，已省略全部 {total} 条历史对话，本次仅发送当前问题。', {
+                      total: previewInfo.historyTotalCount,
+                    })}
               </span>
             </div>
           )}
@@ -218,9 +232,12 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             <div className="flex items-center gap-1.5 flex-shrink-0">
               <Layers className="w-3.5 h-3.5 text-neutral-400" />
               <span>
-                历史: {previewInfo.historyCount} 条
+                {t('历史: {count} 条', { count: previewInfo.historyCount })}
                 {previewInfo.historyTrimmed
-                  ? `（已省略 ${previewInfo.historyTrimmedCount} / 共 ${previewInfo.historyTotalCount} 条）`
+                  ? t('（已省略 {omitted} / 共 {total} 条）', {
+                      omitted: previewInfo.historyTrimmedCount,
+                      total: previewInfo.historyTotalCount,
+                    })
                   : ''}
               </span>
             </div>
@@ -230,7 +247,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1.5 select-none">
               <Compass className="w-3.5 h-3.5 text-fox-darkOrange dark:text-fox-orange" />
-              <span>系统伴读指令 (System Directive)</span>
+              <span>{t('系统伴读指令 (System Directive)')}</span>
             </div>
             <div className="p-3 bg-neutral-100/70 dark:bg-neutral-800/50 rounded-xl text-neutral-600 dark:text-neutral-300 leading-relaxed font-mono text-[11px] whitespace-pre-wrap border border-neutral-200 dark:border-neutral-700">
               {previewInfo.systemPrompt}
@@ -240,7 +257,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
           {/* 2. Assembled User Context & Question */}
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400 mb-1.5 select-none">
-              <span>组装的上下文与提问 (Assembled Prompt)</span>
+              <span>{t('组装的上下文与提问 (Assembled Prompt)')}</span>
             </div>
             <pre className="p-3.5 bg-[#1F242D] dark:bg-[#14161B] text-neutral-100 rounded-xl leading-relaxed font-mono text-[11px] whitespace-pre-wrap break-words border border-neutral-800 dark:border-neutral-700 max-h-64 overflow-y-auto">
               {previewInfo.assembledUserMessage}
@@ -249,7 +266,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
 
           {/* Privacy statement note */}
           <p className="text-[10px] text-neutral-400 dark:text-neutral-500 leading-normal select-none">
-            💡 说明：预览与实际请求共用同一份组装载荷（所见即所发）。若需提高默认上下文预算，可在设置面板调整。
+            {t('💡 说明：预览与实际请求共用同一份组装载荷（所见即所发）。若需提高默认上下文预算，可在设置面板调整。')}
           </p>
         </div>
 
@@ -263,12 +280,14 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-emerald-700 dark:text-emerald-400">已复制完整 Payload</span>
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {t('已复制完整 Payload')}
+                </span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
-                <span>复制完整 Payload</span>
+                <span>{t('复制完整 Payload')}</span>
               </>
             )}
           </button>
@@ -279,7 +298,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
               onClick={onClose}
               className="px-3.5 py-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-lg transition-colors"
             >
-              关闭
+              {t('关闭')}
             </button>
 
             {canSend && onConfirmSend && (
@@ -293,7 +312,7 @@ export const PromptPreviewModal: React.FC<PromptPreviewModalProps> = ({
                 }`}
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isOver ? '接受超限并发送' : '确认发送'}</span>
+                <span>{isOver ? t('接受超限并发送') : t('确认发送')}</span>
               </button>
             )}
           </div>

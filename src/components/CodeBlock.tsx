@@ -15,6 +15,7 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-markdown';
 
 import { Copy, Check } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 import { MermaidBlock } from './MermaidBlock';
 
 interface BlockCodeViewProps {
@@ -23,6 +24,7 @@ interface BlockCodeViewProps {
 }
 
 export const BlockCodeView: React.FC<BlockCodeViewProps> = ({ language = '', code }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -65,17 +67,17 @@ export const BlockCodeView: React.FC<BlockCodeViewProps> = ({ language = '', cod
           type="button"
           onClick={handleCopy}
           className="flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-neutral-800 text-neutral-400 hover:text-neutral-200 transition-colors"
-          title="复制代码"
+          title={t('复制代码')}
         >
           {copied ? (
             <>
               <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-400 font-medium">已复制</span>
+              <span className="text-emerald-400 font-medium">{t('已复制')}</span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5" />
-              <span>复制</span>
+              <span>{t('复制')}</span>
             </>
           )}
         </button>
