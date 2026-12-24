@@ -288,20 +288,22 @@ fn scan_workspace_markdown(root_path: String) -> Result<WorkspaceScanResult, Str
   })
 }
 
-#[tauri::command]
-fn read_workspace_markdown_file(root_path: String, file_path: String) -> Result<WorkspaceFilePayload, String> {
-  let canonical_root = fs::canonicalize(&root_path).map_err(|e| format!("无法解析工作区根目录: {}", e))?;
-  let canonical_file = fs::canonicalize(&file_path).map_err(|e| format!("无法访问文件 \"{}\": {}", file_path, e))?;
-
-  if !canonical_file.starts_with(&canonical_root) {
-    return Err("拒绝访问：目标文件超出当前工作区目录范围".to_string());
+/// Shared reader for a single Markdown file. Performs canonicalization,
+/// regular-file / extension / 10 MB / UTF-8 checks and returns the content
+/// fingerprint and mtime. Callers that need a directory boundary (workspace
+/// reads) must enforce it before calling this helper.
+fn read_markdown_payload(file_path: &str, allow_txt: bool) -> Result<WorkspaceFilePayload, String> {
+  if file_path.trim().is_empty() {
+    return Err("文件路径为空".to_string());
   }
+
+  let canonical_file = fs::canonicalize(file_path).map_err(|e| format!("无法访问文件: {}", e))?;
 
   if !canonical_file.is_file() {
     return Err("目标路径不是有效文件".to_string());
   }
 
-  if !is_markdown_extension(&canonical_file, true) {
+  if !is_markdown_extension(&canonical_file, allow_txt) {
     return Err("仅支持读取 Markdown 文本文件".to_string());
   }
 
@@ -326,6 +328,28 @@ fn read_workspace_markdown_file(root_path: String, file_path: String) -> Result<
     content_hash: content_fingerprint(&content),
     modified_ms: modified_ms(&fresh_meta),
   })
+}
+
+/// Read a single Markdown file explicitly selected by the user (native file
+/// picker, recent-document reopen, or OS `open-file` event). The WebView never
+/// receives a general-purpose filesystem read permission: this command only
+/// accepts Markdown/text files under the 10 MB limit and returns content plus
+/// fingerprint metadata.
+#[tauri::command]
+fn read_markdown_file(file_path: String) -> Result<WorkspaceFilePayload, String> {
+  read_markdown_payload(&file_path, true)
+}
+
+#[tauri::command]
+fn read_workspace_markdown_file(root_path: String, file_path: String) -> Result<WorkspaceFilePayload, String> {
+  let canonical_root = fs::canonicalize(&root_path).map_err(|e| format!("无法解析工作区根目录: {}", e))?;
+  let canonical_file = fs::canonicalize(&file_path).map_err(|e| format!("无法访问文件: {}", e))?;
+
+  if !canonical_file.starts_with(&canonical_root) {
+    return Err("拒绝访问：目标文件超出当前工作区目录范围".to_string());
+  }
+
+  read_markdown_payload(&file_path, true)
 }
 
 /// Result of a write attempt: either success or an external-modification
@@ -453,7 +477,6 @@ fn is_keychain_available() -> bool {
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_opener::init())
-    .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_http::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
@@ -464,6 +487,7 @@ pub fn run() {
       delete_credential,
       is_keychain_available,
       scan_workspace_markdown,
+      read_markdown_file,
       read_workspace_markdown_file,
       write_markdown_file
     ])
@@ -642,6 +666,63 @@ mod tests {
       None,
     );
     assert!(write_non_md.is_err(), "Writing non-markdown file must be rejected");
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_read_single_markdown_file_contract() {
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_single_read_{}", uniq));
+    fs::create_dir_all(&base).unwrap();
+
+    let md_path = base.join("note.md");
+    let markdown_path = base.join("guide.markdown");
+    let png_path = base.join("image.png");
+    let binary_md = base.join("binary.md");
+    let huge_md = base.join("huge.md");
+    fs::write(&md_path, "# Hello\n世界").unwrap();
+    fs::write(&markdown_path, "# Markdown ext").unwrap();
+    fs::write(&png_path, "not markdown").unwrap();
+    fs::write(&binary_md, [0xff, 0xfe, 0xfd, 0x00]).unwrap();
+    {
+      let f = fs::File::create(&huge_md).unwrap();
+      f.set_len(MAX_MARKDOWN_FILE_BYTES + 1).unwrap();
+    }
+
+    // .md is readable and returns hash + mtime
+    let read_md = read_markdown_file(md_path.to_string_lossy().to_string()).unwrap();
+    assert_eq!(read_md.name, "note.md");
+    assert_eq!(read_md.content, "# Hello\n世界");
+    assert_eq!(read_md.content_hash, content_fingerprint("# Hello\n世界"));
+    assert!(read_md.modified_ms > 0, "modified_ms must be returned");
+    assert_eq!(read_md.path, fs::canonicalize(&md_path).unwrap().to_string_lossy());
+
+    // .markdown is readable too
+    let read_alt = read_markdown_file(markdown_path.to_string_lossy().to_string()).unwrap();
+    assert_eq!(read_alt.content, "# Markdown ext");
+
+    // Non-markdown, missing, empty, oversized and non-UTF8 inputs are rejected
+    assert!(read_markdown_file(png_path.to_string_lossy().to_string()).is_err());
+    assert!(read_markdown_file(base.join("missing.md").to_string_lossy().to_string()).is_err());
+    assert!(read_markdown_file("   ".to_string()).is_err());
+    assert!(
+      read_markdown_file(base.to_string_lossy().to_string()).is_err(),
+      "directory must be rejected"
+    );
+    assert!(
+      read_markdown_file(binary_md.to_string_lossy().to_string()).is_err(),
+      "non-UTF8 must be rejected"
+    );
+    let huge_err = read_markdown_file(huge_md.to_string_lossy().to_string());
+    assert!(huge_err.is_err(), "files over 10 MB must be rejected");
+    assert!(
+      huge_err.unwrap_err().contains("10 MB"),
+      "oversized error should mention the 10 MB limit"
+    );
 
     let _ = fs::remove_dir_all(&base);
   }

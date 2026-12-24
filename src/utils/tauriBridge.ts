@@ -111,14 +111,15 @@ export interface NativeTextFile {
 }
 
 /**
- * Open native system file picker to select a Markdown file
+ * Open native system file picker to select a Markdown file.
+ * The picker only chooses the path; the actual read is performed by the
+ * controlled Rust `read_markdown_file` command (no broad fs plugin permission).
  */
 export async function openMarkdownFileNative(): Promise<NativeTextFile | null> {
   if (!isTauriApp()) return null;
 
   try {
     const { open } = await import('@tauri-apps/plugin-dialog');
-    const { readTextFile, stat } = await import('@tauri-apps/plugin-fs');
 
     const selected = await open({
       multiple: false,
@@ -135,60 +136,41 @@ export async function openMarkdownFileNative(): Promise<NativeTextFile | null> {
       return null;
     }
 
-    const content = await readTextFile(selected);
-    const fileName = selected.split(/[/\\]/).pop() || 'Untitled.md';
-    let modifiedMs: number | undefined;
-    try {
-      const info = await stat(selected);
-      const mtime = (info as { mtime?: Date | string | null }).mtime;
-      if (mtime instanceof Date) modifiedMs = mtime.getTime();
-      else if (typeof mtime === 'string') modifiedMs = Date.parse(mtime) || undefined;
-    } catch {
-      // mtime is best-effort; hash comparison still protects the file
-    }
-
-    return {
-      path: selected,
-      name: fileName,
-      content,
-      contentHash: fnv1a64Hex(content),
-      modifiedMs,
-    };
+    return await readMarkdownFileFromPath(selected);
   } catch (err) {
     console.error('[tauriBridge] Failed to open native markdown file:', err);
     return null;
   }
 }
 
+interface NativeReadPayload {
+  path: string;
+  name: string;
+  content: string;
+  contentHash?: string;
+  modifiedMs?: number;
+}
+
 /**
- * Read markdown file from an absolute disk path directly (e.g. drag & drop or recent list)
+ * Read a single Markdown file from an absolute disk path via the controlled
+ * Rust reader (used by drag & drop, recent list and OS open-file events).
+ * Paths are not written to logs; errors are reported by category only.
  */
 export async function readMarkdownFileFromPath(filePath: string): Promise<NativeTextFile | null> {
-  if (!isTauriApp()) return null;
+  if (!isTauriApp() || !filePath) return null;
 
   try {
-    const { readTextFile, stat } = await import('@tauri-apps/plugin-fs');
-    const content = await readTextFile(filePath);
-    const fileName = filePath.split(/[/\\]/).pop() || 'Untitled.md';
-    let modifiedMs: number | undefined;
-    try {
-      const info = await stat(filePath);
-      const mtime = (info as { mtime?: Date | string | null }).mtime;
-      if (mtime instanceof Date) modifiedMs = mtime.getTime();
-      else if (typeof mtime === 'string') modifiedMs = Date.parse(mtime) || undefined;
-    } catch {
-      // mtime is best-effort; hash comparison still protects the file
-    }
-
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<NativeReadPayload>('read_markdown_file', { filePath });
     return {
-      path: filePath,
-      name: fileName,
-      content,
-      contentHash: fnv1a64Hex(content),
-      modifiedMs,
+      path: payload.path,
+      name: payload.name,
+      content: payload.content,
+      contentHash: payload.contentHash || fnv1a64Hex(payload.content),
+      modifiedMs: payload.modifiedMs,
     };
   } catch (err) {
-    console.error(`[tauriBridge] Failed to read file from path "${filePath}":`, err);
+    console.error('[tauriBridge] Failed to read markdown file:', err);
     return null;
   }
 }

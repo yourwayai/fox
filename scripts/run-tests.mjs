@@ -70,6 +70,8 @@ async function main() {
       scanWorkspaceMarkdownNative,
       readWorkspaceFileNative,
       writeMarkdownFileNative,
+      openMarkdownFileNative,
+      readMarkdownFileFromPath,
     } = await server.ssrLoadModule('./src/utils/tauriBridge.ts');
     const {
       locatePatchTarget,
@@ -1072,15 +1074,34 @@ ${'后续内容 '.repeat(100)}
       assert.ok(bridge.includes('export interface WriteMarkdownResult'), 'bridge exposes write result type');
       // JS fingerprint must match the Rust FNV-1a 64-bit implementation
       assert.ok(bridge.includes('export function fnv1a64Hex('), 'bridge exports fnv1a64Hex');
-      assert.ok(bridge.includes('contentHash: fnv1a64Hex(content)'), 'non-workspace reads compute the native fingerprint');
 
-      // Capability must allow `stat` so dialog/drag-drop opens can record mtime
+      // Single-file open chain (REPAIR_PLAYBOOK stage 1): picker only selects a
+      // path; both open and reopen go through the controlled Rust reader.
+      assert.ok(rust.includes('fn read_markdown_file('), 'Rust must expose read_markdown_file');
+      assert.ok(/read_markdown_file\s*,/.test(rust), 'read_markdown_file must be registered in invoke_handler');
+      assert.ok(
+        bridge.includes("invoke<NativeReadPayload>('read_markdown_file'"),
+        'bridge must read single files through the Rust command'
+      );
+      assert.ok(
+        !bridge.includes('@tauri-apps/plugin-fs'),
+        'bridge must not depend on the broad Tauri fs plugin'
+      );
+
+      // Capability must not grant broad filesystem permissions: the controlled
+      // Rust commands are the only file boundary.
       const capability = JSON.parse(
         fs.readFileSync(path.join(root, 'src-tauri', 'capabilities', 'default.json'), 'utf-8')
       );
+      const fsPerms = capability.permissions.filter((p) => /^fs:/.test(p));
+      assert.deepEqual(fsPerms, [], 'capability must not grant fs:* permissions');
       assert.ok(
-        capability.permissions.includes('fs:allow-stat'),
-        'capability must grant fs:allow-stat for file mtime capture'
+        !capability.permissions.includes('fs:allow-read-text-file'),
+        'must never grant unbounded read-text-file permission'
+      );
+      assert.ok(
+        capability.permissions.includes('dialog:default'),
+        'dialog picker permission stays (path selection only)'
       );
 
       // Store: conflict handling + three-way resolution + patch undo after overwrite
@@ -2021,6 +2042,73 @@ ${'后续内容 '.repeat(100)}
         browserE2e.includes('English switch: whole UI, modals, notices and presets render in English'),
         'browser E2E must cover the language switch scenario'
       );
+    });
+
+    // Test 31: Native single-file read chain (REPAIR_PLAYBOOK stage 1)
+    await test('Native file read: picker only selects a path and Rust read_markdown_file returns content/hash/mtime', async () => {
+      const prevWindow = globalThis.window;
+      const prevIsTauri = globalThis.isTauri;
+      const calls = [];
+      const files = {
+        '/Users/fox/notes.md': { content: '# Notes\nbody', hash: '0123456789abcdef', mtime: 1700000000000 },
+        '/Users/fox/guide.markdown': { content: '# Guide', hash: 'abcdef0123456789', mtime: 1700000000001 },
+      };
+      globalThis.isTauri = true;
+      globalThis.window = {
+        __TAURI_INTERNALS__: {
+          invoke: async (cmd, args) => {
+            calls.push({ cmd, args });
+            if (cmd === 'plugin:dialog|open') return '/Users/fox/notes.md';
+            if (cmd === 'read_markdown_file') {
+              const hit = files[args.filePath];
+              if (!hit) throw new Error('仅支持读取 Markdown 文本文件');
+              return {
+                path: args.filePath,
+                name: args.filePath.split('/').pop(),
+                content: hit.content,
+                contentHash: hit.hash,
+                modifiedMs: hit.mtime,
+              };
+            }
+            throw new Error(`unexpected command ${cmd}`);
+          },
+        },
+      };
+      const errSpy = console.error;
+      console.error = () => {};
+      try {
+        // Picker → Rust read (no fs plugin commands involved)
+        const opened = await openMarkdownFileNative();
+        assert.ok(opened, 'openMarkdownFileNative must return the selected file');
+        assert.equal(opened.path, '/Users/fox/notes.md');
+        assert.equal(opened.name, 'notes.md');
+        assert.equal(opened.content, '# Notes\nbody');
+        assert.equal(opened.contentHash, '0123456789abcdef');
+        assert.equal(opened.modifiedMs, 1700000000000);
+        assert.deepEqual(
+          calls.map((c) => c.cmd),
+          ['plugin:dialog|open', 'read_markdown_file'],
+          'picker must only select a path; content must come from read_markdown_file'
+        );
+        assert.deepEqual(calls[1].args, { filePath: '/Users/fox/notes.md' });
+
+        // Reopen recent / OS open-file path goes through the same Rust command
+        const reopened = await readMarkdownFileFromPath('/Users/fox/guide.markdown');
+        assert.equal(reopened.content, '# Guide');
+        assert.equal(reopened.contentHash, 'abcdef0123456789');
+
+        // Rejected paths resolve to null instead of leaking an exception
+        assert.equal(await readMarkdownFileFromPath('/Users/fox/secret.png'), null);
+        assert.equal(await readMarkdownFileFromPath(''), null);
+        assert.ok(
+          !calls.some((c) => String(c.cmd).startsWith('plugin:fs|')),
+          'no Tauri fs plugin command may be invoked'
+        );
+      } finally {
+        console.error = errSpy;
+        globalThis.window = prevWindow;
+        globalThis.isTauri = prevIsTauri;
+      }
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
