@@ -118,7 +118,7 @@ npm run bundle:dmg     # 封装已构建的 macOS .dmg（先运行 tauri:build �
 npm run notarize:macos # macOS Developer ID 签名与 notarytool 公证（需配置证书凭据）
 ```
 
-**测试** — 30 项单元 / 契约用例（`npm test`）、12 个真实 Chromium 浏览器场景（`npm run e2e`）与 6 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、自动更新签名 / 发布通道契约、Bundle 体积预算、CI 门禁契约、历史预算裁剪与请求超时 / 错误分类 / HTTPS 校验、中英双语词典覆盖率与语言切换，以及窄分栏顶栏与 390px 移动端布局：
+**测试** — 35 项单元 / 契约用例（`npm test`）、13 个真实 Chromium 浏览器场景（`npm run e2e`）与 8 项 Rust 后端测试（`npm run test:rust`）共同覆盖 TOC 解析、文档 ID、视口截取、存储适配（含真实 IndexedDB 写入与删除清理）、全局快捷键、图片防信标、自定义伴读指令、Keychain 凭据契约与清空后删除同步、版本一致性、工作区目录树索引、Diff/Patch 引擎、外部编辑冲突保护与原子写入、Mermaid 安全清洗、公证凭据脱敏、自动更新签名 / 发布通道契约、Bundle 体积预算、CI 门禁契约、历史预算裁剪与请求超时 / 错误分类 / HTTPS 校验、中英双语词典覆盖率与语言切换、单文件受控读取与本地图片路径越界拦截、原生桌面 smoke 夹具契约，以及窄分栏顶栏与 390px 移动端布局：
 
 ```bash
 npm test            # 单元 / 契约用例

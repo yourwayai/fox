@@ -37,3 +37,8 @@ src-tauri/.cargo/
 # Updater signing keys must never be committed (GitHub Secrets only)
 *.key
 *.pem
+
+# Local tool state (not part of the project)
+.sakana/
+.workbuddy-ai/
+paseo.json

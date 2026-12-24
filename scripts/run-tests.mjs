@@ -2427,6 +2427,31 @@ ${'后续内容 '.repeat(100)}
       assert.ok(doc.includes('不能替代'), 'smoke doc must state web E2E is not a substitute');
     });
 
+    // Test 35: Engineering hygiene (REPAIR_PLAYBOOK stage 5)
+    // NOTE: docs/TODO.md is intentionally local-only (never committed), so this
+    // test must not assert on its working-tree content.
+    await test('Engineering: workflow actions are SHA-pinned and local tool state is ignored', () => {
+      const root = process.cwd();
+      for (const rel of ['.github/workflows/build.yml', '.github/workflows/release.yml']) {
+        const yml = fs.readFileSync(path.join(root, rel), 'utf-8');
+        const refs = [...yml.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
+        assert.ok(refs.length > 0, `${rel} should reference actions`);
+        for (const ref of refs) {
+          if (ref.startsWith('./')) continue;
+          assert.match(
+            ref,
+            /@[0-9a-f]{40}$/,
+            `${rel}: action "${ref}" must be pinned to a full commit SHA`
+          );
+        }
+      }
+
+      const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf-8');
+      for (const local of ['.sakana/', '.workbuddy-ai/', 'paseo.json']) {
+        assert.ok(gitignore.includes(local), `.gitignore must ignore local tool state: ${local}`);
+      }
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);
