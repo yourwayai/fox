@@ -561,4 +561,7 @@ export const en: Record<string, string> = {
   '已拦截本地图片：路径超出授权目录或文件不可用':
     'Local image blocked: the path is outside the authorized folder or the file is unavailable',
   '正在校验本地图片…': 'Checking local image…',
+  '保存密钥到系统钥匙串失败，请重试或检查系统凭据库权限':
+    'Failed to save the key to the system keychain. Retry or check credential-store permissions.',
+  '删除钥匙串凭据失败，请重试': 'Failed to delete the keychain credential. Please retry.',
 };

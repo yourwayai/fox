@@ -143,6 +143,7 @@ export const SettingsModal: React.FC = () => {
   const [showApiKey, setShowApiKey] = useState(false);
   const [isEditingKey, setIsEditingKey] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isKeychainSupportedState, setIsKeychainSupportedState] = useState(false);
@@ -198,9 +199,13 @@ export const SettingsModal: React.FC = () => {
     setTestResult(null);
   };
 
-  const handleDeleteCurrentConfig = () => {
+  const handleDeleteCurrentConfig = async () => {
     const next = providerConfigs.filter((c) => c.id !== currentConfig.id);
-    setProviderConfigs(next);
+    const result = await setProviderConfigs(next);
+    if (!result.ok) {
+      setFormError(t('删除钥匙串凭据失败，请重试'));
+      return;
+    }
     if (next.length > 0) {
       setCurrentConfig({ ...next[0] });
       setActiveConfigId(next[0].id);
@@ -263,7 +268,7 @@ export const SettingsModal: React.FC = () => {
     setTesting(false);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!currentConfig.baseUrl.trim() || !currentConfig.model.trim()) {
       setFormError(t('请填写完整的 Base URL 和模型名称'));
       return;
@@ -283,10 +288,21 @@ export const SettingsModal: React.FC = () => {
       nextConfigs.push(currentConfig);
     }
 
-    setProviderConfigs(nextConfigs);
-    setActiveConfigId(currentConfig.id);
-    setFoxEarState('ready');
-    setIsSettingsOpen(false);
+    setIsSavingConfig(true);
+    try {
+      const result = await setProviderConfigs(nextConfigs);
+      if (!result.ok) {
+        // Keep the settings window open so the user can retry; never report a
+        // failed Keychain operation as a successful save.
+        setFormError(t('保存密钥到系统钥匙串失败，请重试或检查系统凭据库权限'));
+        return;
+      }
+      setActiveConfigId(currentConfig.id);
+      setFoxEarState('ready');
+      setIsSettingsOpen(false);
+    } finally {
+      setIsSavingConfig(false);
+    }
   };
 
   // Custom Prompt Action Form Handlers
@@ -1144,7 +1160,8 @@ export const SettingsModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-4 py-1.5 text-xs font-medium bg-fox-orange hover:bg-fox-darkOrange text-white rounded-lg transition-colors"
+                  disabled={isSavingConfig}
+                  className="px-4 py-1.5 text-xs font-medium bg-fox-orange hover:bg-fox-darkOrange text-white rounded-lg transition-colors disabled:opacity-50"
                 >
                   {t('保存并使用')}
                 </button>

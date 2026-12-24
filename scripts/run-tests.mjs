@@ -39,7 +39,9 @@ async function main() {
       clampFloatingToolbarX,
     } = await server.ssrLoadModule('./src/utils/contextExtractor.ts');
 
-    const { StorageService } = await server.ssrLoadModule('./src/services/storageService.ts');
+    const { StorageService, syncProviderCredentials } = await server.ssrLoadModule(
+      './src/services/storageService.ts'
+    );
     const {
       resolveMarkdownImageSrc,
       classifyMarkdownImageSrc,
@@ -2225,6 +2227,166 @@ ${'后续内容 '.repeat(100)}
       assert.ok(gate.includes('nativeState === \'resolved\''), 'gate must render <img> only after validation');
       assert.ok(gate.includes('已拦截本地图片'), 'gate must show a safe placeholder when blocked');
       assert.ok(reader.includes('workspaceRoot={activeDocWorkspaceRoot}'), 'reader must pass the workspace root');
+    });
+
+    // Test 33: Keychain credential sync (REPAIR_PLAYBOOK stage 3)
+    await test('Keychain sync: clearing a key deletes the credential and restart never restores it', async () => {
+      const prevWindow = globalThis.window;
+      const prevIsTauri = globalThis.isTauri;
+      const prevLocalStorage = globalThis.localStorage;
+      const lsMap = new Map();
+      globalThis.localStorage = {
+        getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+        setItem: (k, v) => lsMap.set(k, String(v)),
+        removeItem: (k) => lsMap.delete(k),
+        clear: () => lsMap.clear(),
+        key: (i) => Array.from(lsMap.keys())[i] ?? null,
+        get length() {
+          return lsMap.size;
+        },
+      };
+      const keychain = new Map();
+      const invokeLog = [];
+      let failDelete = false;
+      let failSave = false;
+
+      globalThis.isTauri = true;
+      globalThis.window = {
+        __TAURI_INTERNALS__: {
+          invoke: async (cmd, args) => {
+            invokeLog.push({ cmd, key: args?.key });
+            if (cmd === 'is_keychain_available') return true;
+            if (cmd === 'save_credential') {
+              if (failSave) throw new Error('keychain denied');
+              keychain.set(args.key, args.value);
+              return null;
+            }
+            if (cmd === 'get_credential') return keychain.has(args.key) ? keychain.get(args.key) : null;
+            if (cmd === 'delete_credential') {
+              if (failDelete) throw new Error('keychain denied');
+              keychain.delete(args.key);
+              return null;
+            }
+            throw new Error(`unexpected command ${cmd}`);
+          },
+        },
+      };
+      const errSpy = console.error;
+      console.error = () => {};
+      try {
+        StorageService.saveProviderConfigs([]);
+        const cfg = {
+          id: 'cfg_sync',
+          name: 'Sync',
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiKey: 'sk-test-old',
+          model: 'deepseek-chat',
+          contextBudget: 8192,
+        };
+
+        // 1. Save with key → keychain stores it; disk only stores the placeholder
+        let res = await StorageService.syncProviderCredentials([], [cfg]);
+        assert.equal(res.ok, true);
+        assert.equal(keychain.get('api_key_cfg_sync'), 'sk-test-old');
+        StorageService.saveProviderConfigs([cfg]);
+        assert.equal(
+          JSON.parse(lsMap.get('fox_provider_configs'))[0].apiKey,
+          KEYCHAIN_PLACEHOLDER,
+          'plaintext key must never be written to disk storage'
+        );
+
+        // 2. Clear the key → keychain entry deleted; disk stores empty string
+        res = await StorageService.syncProviderCredentials([cfg], [{ ...cfg, apiKey: '' }]);
+        assert.equal(res.ok, true);
+        assert.ok(!keychain.has('api_key_cfg_sync'), 'clearing the key must delete the keychain entry');
+        assert.ok(invokeLog.some((c) => c.cmd === 'delete_credential' && c.key === 'api_key_cfg_sync'));
+        StorageService.saveProviderConfigs([{ ...cfg, apiKey: '' }]);
+        assert.equal(JSON.parse(lsMap.get('fox_provider_configs'))[0].apiKey, '');
+
+        // 3. Simulated restart: hydration must NOT read the old key back
+        invokeLog.length = 0;
+        await StorageService.hydrateSecureCredentials();
+        assert.equal(StorageService.getProviderConfigs()[0].apiKey, '', 'cleared key must stay empty after restart');
+        assert.ok(
+          !invokeLog.some((c) => c.cmd === 'get_credential'),
+          'empty key must not trigger a keychain read during hydration'
+        );
+
+        // 4. Placeholder preserves the managed credential; a new key overwrites it
+        keychain.set('api_key_cfg_sync', 'sk-test-current');
+        res = await StorageService.syncProviderCredentials(
+          [{ ...cfg, apiKey: KEYCHAIN_PLACEHOLDER }],
+          [{ ...cfg, apiKey: KEYCHAIN_PLACEHOLDER }]
+        );
+        assert.equal(res.ok, true);
+        assert.equal(keychain.get('api_key_cfg_sync'), 'sk-test-current', 'placeholder must keep the existing credential');
+        res = await StorageService.syncProviderCredentials(
+          [{ ...cfg, apiKey: KEYCHAIN_PLACEHOLDER }],
+          [{ ...cfg, apiKey: 'sk-test-new' }]
+        );
+        assert.equal(res.ok, true);
+        assert.equal(keychain.get('api_key_cfg_sync'), 'sk-test-new');
+
+        // 5. Deleting the whole config deletes its credential (old behavior intact)
+        res = await StorageService.syncProviderCredentials([{ ...cfg, apiKey: 'sk-test-new' }], []);
+        assert.equal(res.ok, true);
+        assert.ok(!keychain.has('api_key_cfg_sync'));
+
+        // 6. Failures are reported instead of silently claimed as success
+        keychain.set('api_key_cfg_sync', 'sk-test-old');
+        failDelete = true;
+        res = await StorageService.syncProviderCredentials([{ ...cfg, apiKey: 'sk-test-old' }], [{ ...cfg, apiKey: '' }]);
+        assert.equal(res.ok, false);
+        assert.equal(res.errors[0].action, 'delete');
+        failDelete = false;
+        failSave = true;
+        res = await StorageService.syncProviderCredentials([], [{ ...cfg, apiKey: 'sk-test-old' }]);
+        assert.equal(res.ok, false);
+        assert.equal(res.errors[0].action, 'save');
+        failSave = false;
+
+        // 7. Store action leaves state untouched when credential sync fails
+        const { useAppStore } = await server.ssrLoadModule('./src/store/useAppStore.ts');
+        useAppStore.setState({ providerConfigs: [{ ...cfg, apiKey: 'sk-test-old' }] });
+        failDelete = true;
+        const storeRes = await useAppStore.getState().setProviderConfigs([{ ...cfg, apiKey: '' }]);
+        assert.equal(storeRes.ok, false);
+        assert.equal(
+          useAppStore.getState().providerConfigs[0].apiKey,
+          'sk-test-old',
+          'failed sync must leave store state unchanged'
+        );
+        failDelete = false;
+        keychain.delete('api_key_cfg_sync');
+
+        // 8. Web mode never touches native credential commands
+        invokeLog.length = 0;
+        globalThis.isTauri = false;
+        const webRes = await syncProviderCredentials([{ ...cfg, apiKey: 'sk-test-old' }], [{ ...cfg, apiKey: '' }]);
+        assert.equal(webRes.ok, true);
+        assert.deepEqual(invokeLog, [], 'web mode must not call native credential commands');
+      } finally {
+        console.error = errSpy;
+        globalThis.window = prevWindow;
+        globalThis.isTauri = prevIsTauri;
+        globalThis.localStorage = prevLocalStorage;
+      }
+
+      // Static contract: sync helper + failure UI
+      const root = process.cwd();
+      const storageSrc = fs.readFileSync(path.join(root, 'src', 'services', 'storageService.ts'), 'utf-8');
+      assert.ok(storageSrc.includes('export async function syncProviderCredentials('));
+      assert.ok(storageSrc.includes('deleteSecureCredential(keyId)'), 'hydration purges residue for cleared keys');
+      assert.ok(
+        !/if \(config\.apiKey && config\.apiKey !== KEYCHAIN_PLACEHOLDER\)/.test(storageSrc) ||
+          storageSrc.includes('stored === KEYCHAIN_PLACEHOLDER'),
+        'hydration must only read Keychain for explicit placeholders'
+      );
+      const settingsSrc = fs.readFileSync(path.join(root, 'src', 'components', 'SettingsModal.tsx'), 'utf-8');
+      assert.ok(settingsSrc.includes('保存密钥到系统钥匙串失败'), 'settings must surface keychain save failure');
+      assert.ok(settingsSrc.includes('删除钥匙串凭据失败'), 'settings must surface keychain delete failure');
+      assert.ok(settingsSrc.includes('if (!result.ok)'), 'settings must branch on the sync result');
+      assert.ok(settingsSrc.includes('setIsSettingsOpen(false)'), 'settings closes only after a successful save');
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);

@@ -15,7 +15,7 @@ import {
   WorkspaceNode,
   WorkspaceState,
 } from '../types';
-import { StorageService } from '../services/storageService';
+import { StorageService, type CredentialSyncResult } from '../services/storageService';
 import { AIService } from '../services/aiService';
 import { computeContentHash, getPresetPrompt, buildDocumentId } from '../utils/contextExtractor';
 import {
@@ -117,7 +117,7 @@ interface AppState {
   // AI Provider settings
   providerConfigs: ProviderConfig[];
   activeConfigId: string | null;
-  setProviderConfigs: (configs: ProviderConfig[]) => void;
+  setProviderConfigs: (configs: ProviderConfig[]) => Promise<CredentialSyncResult>;
   setActiveConfigId: (id: string) => void;
   getActiveConfig: () => ProviderConfig | undefined;
 
@@ -907,13 +907,13 @@ export const useAppStore = create<AppState>((set, get) => {
 
     providerConfigs: initialConfigs,
     activeConfigId: initialActiveId,
-    setProviderConfigs: (configs) => {
+    setProviderConfigs: async (configs) => {
       const prev = get().providerConfigs;
-      const nextIds = new Set(configs.map((c) => c.id));
-      for (const p of prev) {
-        if (!nextIds.has(p.id)) {
-          StorageService.deleteSecureCredentialForConfig(p.id).catch(() => {});
-        }
+      // Sync Keychain first; if a save/delete fails, keep the previous state
+      // intact so the UI can report the failure instead of pretending success.
+      const syncResult = await StorageService.syncProviderCredentials(prev, configs);
+      if (!syncResult.ok) {
+        return syncResult;
       }
       StorageService.saveProviderConfigs(configs);
       set({ providerConfigs: configs });
@@ -923,6 +923,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } else if (configs.length === 0) {
         set({ activeConfigId: null, foxEarState: 'unconfigured' });
       }
+      return syncResult;
     },
     setActiveConfigId: (id) => {
       StorageService.setActiveConfigId(id);

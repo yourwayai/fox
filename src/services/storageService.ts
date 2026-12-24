@@ -98,6 +98,94 @@ class MemoryCache {
 
 const memory = new MemoryCache();
 
+export interface CredentialSyncError {
+  configId: string;
+  action: 'save' | 'delete';
+  message: string;
+}
+
+export interface CredentialSyncResult {
+  ok: boolean;
+  errors: CredentialSyncError[];
+}
+
+export interface CredentialSyncDeps {
+  isDesktop: boolean;
+  save: (key: string, value: string) => Promise<boolean>;
+  remove: (key: string) => Promise<boolean>;
+}
+
+/**
+ * Synchronize OS Keychain credentials between two provider-config snapshots.
+ *
+ * State table (REPAIR_PLAYBOOK stage 3):
+ * | previous        | next                       | action                          |
+ * |-----------------|----------------------------|---------------------------------|
+ * | any             | config removed             | delete credential               |
+ * | no key          | no key                     | no-op                           |
+ * | has key         | '' (cleared by user)       | delete credential               |
+ * | has key         | new plaintext key          | save (overwrite)                |
+ * | has key         | KEYCHAIN_PLACEHOLDER       | keep existing credential        |
+ * | no key          | new plaintext key          | save                            |
+ * | any             | web mode                   | no native calls at all          |
+ *
+ * Only metadata and opaque key strings pass through; nothing is logged.
+ */
+export async function syncProviderCredentials(
+  previousConfigs: ProviderConfig[],
+  nextConfigs: ProviderConfig[],
+  deps?: Partial<CredentialSyncDeps>
+): Promise<CredentialSyncResult> {
+  const isDesktop = deps?.isDesktop ?? isTauriApp();
+  const save = deps?.save ?? saveSecureCredential;
+  const remove = deps?.remove ?? deleteSecureCredential;
+  const errors: CredentialSyncError[] = [];
+
+  if (!isDesktop) {
+    return { ok: true, errors };
+  }
+
+  const prevById = new Map(previousConfigs.map((c) => [c.id, c]));
+  const nextIds = new Set(nextConfigs.map((c) => c.id));
+
+  // Removed configs: drop any credential they may still hold.
+  for (const prev of previousConfigs) {
+    if (nextIds.has(prev.id)) continue;
+    const ok = await remove(`api_key_${prev.id}`).catch(() => false);
+    if (!ok) {
+      errors.push({ configId: prev.id, action: 'delete', message: '删除钥匙串凭据失败' });
+    }
+  }
+
+  for (const cfg of nextConfigs) {
+    const prev = prevById.get(cfg.id);
+    const nextKey = cfg.apiKey || '';
+    const keyId = `api_key_${cfg.id}`;
+
+    // Placeholder means "keep whatever the Keychain already holds".
+    if (nextKey === KEYCHAIN_PLACEHOLDER) continue;
+
+    if (nextKey === '') {
+      // Only delete when the previous snapshot actually had a key, so a fresh
+      // empty config does not trigger a pointless native call.
+      if (prev && (prev.apiKey || '') !== '') {
+        const ok = await remove(keyId).catch(() => false);
+        if (!ok) {
+          errors.push({ configId: cfg.id, action: 'delete', message: '删除钥匙串凭据失败' });
+        }
+      }
+      continue;
+    }
+
+    const ok = await save(keyId, nextKey).catch(() => false);
+    if (!ok) {
+      errors.push({ configId: cfg.id, action: 'save', message: '写入钥匙串失败' });
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
 let isInitialized = false;
 let initPromise: Promise<void> | null = null;
 
@@ -227,33 +315,62 @@ export class StorageService {
     if (!isSupported) return false;
 
     let hasUpdates = false;
+    let diskNeedsSanitize = false;
+    const securedLegacyIds = new Set<string>();
+
     for (const config of memory.providerConfigs) {
       const keyId = `api_key_${config.id}`;
-      if (config.apiKey && config.apiKey !== KEYCHAIN_PLACEHOLDER) {
-        // Legacy plain key stored in local storage -> migrate to Keychain
-        await saveSecureCredential(keyId, config.apiKey);
-        hasUpdates = true;
-      } else {
-        // Stored as placeholder or empty -> retrieve secret from Keychain
+      const stored = config.apiKey || '';
+
+      if (stored === KEYCHAIN_PLACEHOLDER) {
+        // Only the placeholder explicitly says "the secret lives in Keychain".
         const secret = await getSecureCredential(keyId);
         if (secret) {
           config.apiKey = secret;
           hasUpdates = true;
         }
+      } else if (stored !== '') {
+        // Legacy plaintext key → migrate to Keychain. Keep the plaintext copy
+        // unless the secure write actually succeeded.
+        const saved = await saveSecureCredential(keyId, stored);
+        if (saved) {
+          securedLegacyIds.add(config.id);
+          diskNeedsSanitize = true;
+          hasUpdates = true;
+        }
+      } else {
+        // Empty key means the user cleared it: NEVER read it back from the
+        // Keychain. Purge residue left by older builds that failed to delete.
+        await deleteSecureCredential(keyId).catch(() => {});
       }
     }
 
-    if (hasUpdates) {
-      // Re-save sanitized configs to disk storage to purge any migrated keys from plain storage
-      const sanitized = memory.providerConfigs.map((c) => ({
-        ...c,
-        apiKey: c.apiKey ? KEYCHAIN_PLACEHOLDER : '',
-      }));
+    if (diskNeedsSanitize) {
+      // Replace migrated plaintext keys with placeholders; leave empty configs
+      // empty and any failed legacy migration untouched so no key is lost.
+      const sanitized = memory.providerConfigs.map((c) => {
+        if (c.apiKey === KEYCHAIN_PLACEHOLDER || securedLegacyIds.has(c.id)) {
+          return { ...c, apiKey: KEYCHAIN_PLACEHOLDER };
+        }
+        return { ...c };
+      });
       localFallback.saveProviderConfigs(sanitized);
       currentAdapter.saveProviderConfigs(sanitized).catch(() => {});
     }
 
     return hasUpdates;
+  }
+
+  /**
+   * Sync Keychain entries for a provider-config change before persisting the
+   * sanitized config list. Returns a structured result; callers must not treat
+   * a failed sync as success.
+   */
+  public static async syncProviderCredentials(
+    previousConfigs: ProviderConfig[],
+    nextConfigs: ProviderConfig[]
+  ): Promise<CredentialSyncResult> {
+    return syncProviderCredentials(previousConfigs, nextConfigs);
   }
 
   /**
@@ -272,15 +389,9 @@ export class StorageService {
   public static saveProviderConfigs(configs: ProviderConfig[]): void {
     memory.providerConfigs = configs;
     if (isTauriApp()) {
-      // Async persist keys to native Keychain
-      for (const cfg of configs) {
-        if (cfg.apiKey && cfg.apiKey !== KEYCHAIN_PLACEHOLDER) {
-          saveSecureCredential(`api_key_${cfg.id}`, cfg.apiKey).catch((err) => {
-            console.error(`[StorageService] Failed to save key to Keychain for ${cfg.id}:`, err);
-          });
-        }
-      }
-      // Sanitize disk storage so raw secrets are not written unencrypted
+      // Credential sync is performed by syncProviderCredentials() before this
+      // method is called. Disk storage only ever receives placeholders so raw
+      // secrets are never written unencrypted.
       const sanitized = configs.map((c) => ({
         ...c,
         apiKey: c.apiKey ? KEYCHAIN_PLACEHOLDER : '',
