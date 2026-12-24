@@ -150,6 +150,12 @@ jobs:
           echo "Fox.app: $(du -sh "$APP_DIR/Fox.app" | cut -f1)"
           ls -lh "$DMG_DIR"/*.dmg
 
+      - name: Native bundle contract check
+        # Unattended part of the native smoke test: executable + Info.plist +
+        # capability/Rust-command contract. Interactive steps stay manual
+        # (docs/NATIVE_SMOKE_TEST.md) and are required in the release checklist.
+        run: node scripts/native-smoke.mjs bundle-check src-tauri/target/release/bundle/macos/Fox.app
+
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
         with:

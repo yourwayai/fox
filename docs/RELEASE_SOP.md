@@ -134,6 +134,8 @@ npm run build:budget
 ```
 
 > CI 还会运行 `npm audit --omit=dev`、浏览器 E2E 与 macOS 打包检查；本地通过不代表可以跳过 CI。
+>
+> **原生桌面 smoke 尚未自动化**：浏览器 E2E 不会执行 Tauri 权限、asset scope、系统钥匙串或 Rust IPC。发版前请按 [NATIVE_SMOKE_TEST.md](NATIVE_SMOKE_TEST.md) 人工执行 11 步流程（`node scripts/native-smoke.mjs prepare` 生成夹具）；CI 的 `tauri-package-check` 只运行 `bundle-check` 产物/契约检查，不能替代人工步骤。未执行时在发版记录中写明「原生 smoke 待验证」，不要把 Web E2E 通过写成桌面端全链路通过。
 
 ---
 
@@ -350,6 +352,7 @@ gh release delete v0.2.4 --repo yourwayai/fox --yes
 - [ ] `main` 干净、已同步、CI 绿色
 - [ ] 5 处版本号一致
 - [ ] `npm test` / `npm run build` 通过
+- [ ] 已按 [NATIVE_SMOKE_TEST.md](NATIVE_SMOKE_TEST.md) 执行原生桌面 smoke（或明确标注「待原生验证」）
 - [ ] 保留上一版安装包用于验收
 
 发版：

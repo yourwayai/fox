@@ -2389,6 +2389,44 @@ ${'后续内容 '.repeat(100)}
       assert.ok(settingsSrc.includes('setIsSettingsOpen(false)'), 'settings closes only after a successful save');
     });
 
+    // Test 34: Native smoke fixture + release gate (REPAIR_PLAYBOOK stage 4)
+    await test('Native smoke: fixture helper, bundle contract and release checklist are wired', async () => {
+      const { execFileSync } = await import('node:child_process');
+      const os = await import('node:os');
+      const script = path.join(process.cwd(), 'scripts', 'native-smoke.mjs');
+      assert.ok(fs.existsSync(script), 'native-smoke.mjs must exist');
+
+      execFileSync(process.execPath, [script, 'prepare'], { stdio: 'pipe' });
+      const fixture = path.join(os.tmpdir(), 'fox-native-smoke');
+      try {
+        assert.ok(fs.existsSync(path.join(fixture, 'root', 'sample.md')));
+        assert.ok(fs.existsSync(path.join(fixture, 'root', 'images', 'ok.png')));
+        assert.ok(fs.existsSync(path.join(fixture, 'outside', 'secret.png')));
+        assert.ok(fs.existsSync(path.join(fixture, 'workspace', 'README.md')));
+        assert.ok(fs.existsSync(path.join(fixture, 'workspace', 'ignored.txt')));
+        const sample = fs.readFileSync(path.join(fixture, 'root', 'sample.md'), 'utf-8');
+        assert.ok(sample.includes('images/ok.png'), 'fixture must reference an in-root image');
+        assert.ok(sample.includes('../outside/secret.png'), 'fixture must reference an escaping image');
+      } finally {
+        execFileSync(process.execPath, [script, 'cleanup'], { stdio: 'pipe' });
+      }
+      assert.ok(!fs.existsSync(fixture), 'cleanup must remove the temporary fixture');
+
+      const steps = execFileSync(process.execPath, [script, 'steps'], { encoding: 'utf-8' });
+      assert.equal(steps.trim().split('\n').length, 11, 'native smoke checklist must contain 11 steps');
+
+      const workflow = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'build.yml'), 'utf-8');
+      assert.ok(
+        workflow.includes('scripts/native-smoke.mjs bundle-check'),
+        'CI package job must run the unattended bundle contract check'
+      );
+      const sop = fs.readFileSync(path.join(process.cwd(), 'docs', 'RELEASE_SOP.md'), 'utf-8');
+      assert.ok(sop.includes('NATIVE_SMOKE_TEST.md'), 'release SOP must link the native smoke checklist');
+      assert.ok(sop.includes('尚未自动化'), 'release SOP must state native smoke is not automated');
+      const doc = fs.readFileSync(path.join(process.cwd(), 'docs', 'NATIVE_SMOKE_TEST.md'), 'utf-8');
+      assert.ok(doc.includes('不能替代'), 'smoke doc must state web E2E is not a substitute');
+    });
+
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);
     if (failed > 0) {
       process.exit(1);
