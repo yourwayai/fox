@@ -76,6 +76,12 @@ export interface ActiveDocument {
   id: string;
   name: string;
   filePath?: string;
+  /**
+   * Authorized workspace root when the document was opened from a native
+   * workspace folder. Local image references may resolve anywhere inside this
+   * root; single-file documents fall back to the document's own folder.
+   */
+  workspaceRoot?: string;
   content: string;
   contentHash: string;
   /**

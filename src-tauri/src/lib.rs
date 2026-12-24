@@ -2,11 +2,12 @@ use keyring::Entry;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 const MAX_WORKSPACE_DEPTH: usize = 20;
 const MAX_WORKSPACE_FILES: usize = 5000;
 const MAX_MARKDOWN_FILE_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
+const MAX_LOCAL_IMAGE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +111,30 @@ fn is_markdown_extension(path: &Path, allow_txt: bool) -> bool {
     }
     None => false,
   }
+}
+
+fn is_allowed_image_extension(path: &Path) -> bool {
+  match path.extension().and_then(|e| e.to_str()) {
+    Some(ext) => matches!(
+      ext.to_ascii_lowercase().as_str(),
+      "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico"
+    ),
+    None => false,
+  }
+}
+
+/// Accept only plain relative POSIX-style paths: no URL scheme (`https:`,
+/// `file:`, `asset:`, `data:`), no Windows drive (`C:`), no UNC (`\\server`),
+/// no backslashes and no leading slash. `..` segments are allowed here because
+/// the final boundary is canonical path containment in `resolve_markdown_asset`.
+fn is_safe_relative_asset_src(src: &str) -> bool {
+  if src.is_empty() || src.trim().is_empty() {
+    return false;
+  }
+  if src.contains('\0') || src.contains(':') || src.contains('\\') {
+    return false;
+  }
+  !src.starts_with('/')
 }
 
 /// FNV-1a 64-bit hash rendered as 16 lowercase hex chars. Stable across
@@ -330,6 +355,90 @@ fn read_markdown_payload(file_path: &str, allow_txt: bool) -> Result<WorkspaceFi
   })
 }
 
+/// Pure path-resolution half of `resolve_markdown_asset` (testable without a
+/// Tauri AppHandle). Returns `(authorized_root, canonical_target)`.
+fn resolve_markdown_asset_path(
+  doc_path: &str,
+  src: &str,
+  workspace_root: Option<&str>,
+) -> Result<(PathBuf, PathBuf), String> {
+  let raw = src.trim();
+  if !is_safe_relative_asset_src(raw) {
+    return Err("已拦截：仅支持授权目录内的相对图片路径".to_string());
+  }
+
+  // Image references are always relative to the document's own folder; the
+  // authorized root is the workspace root (when present) or that folder.
+  let doc = fs::canonicalize(doc_path.trim()).map_err(|_| "无法解析当前文档路径".to_string())?;
+  let doc_dir = doc
+    .parent()
+    .map(Path::to_path_buf)
+    .ok_or_else(|| "无法确定文档所在目录".to_string())?;
+
+  let root = match workspace_root.map(str::trim).filter(|s| !s.is_empty()) {
+    Some(ws) => fs::canonicalize(ws).map_err(|_| "无法解析工作区根目录".to_string())?,
+    None => doc_dir.clone(),
+  };
+
+  if !root.is_dir() {
+    return Err("授权目录无效".to_string());
+  }
+  if !doc_dir.starts_with(&root) {
+    return Err("已拦截：当前文档不在授权工作区目录内".to_string());
+  }
+
+  let candidate = doc_dir.join(raw);
+  let canonical_target = fs::canonicalize(&candidate).map_err(|_| "图片文件不存在或无法访问".to_string())?;
+
+  // Component-wise containment: `/docs/a` must not be treated as the parent of
+  // `/docs/abc`, and canonicalization already resolved `..` and symlinks.
+  if !canonical_target.starts_with(&root) {
+    return Err("已拦截：图片路径超出授权目录范围".to_string());
+  }
+
+  if !canonical_target.is_file() {
+    return Err("目标不是有效的图片文件".to_string());
+  }
+
+  if !is_allowed_image_extension(&canonical_target) {
+    return Err("不支持的图片格式".to_string());
+  }
+
+  let metadata = fs::metadata(&canonical_target).map_err(|_| "无法读取图片信息".to_string())?;
+  if metadata.len() > MAX_LOCAL_IMAGE_BYTES {
+    return Err("图片超过 20 MB 大小限制".to_string());
+  }
+
+  Ok((root, canonical_target))
+}
+
+/// Resolve a relative local image reference from a Markdown document into a
+/// canonical absolute path that is safe to feed into `convertFileSrc`.
+///
+/// Authorized roots:
+/// - workspace document: the selected workspace root;
+/// - single file: the document's own folder (never the home directory).
+///
+/// The final boundary is canonical path containment (component-wise via
+/// `Path::starts_with`), which also rejects `..` escapes and symlinks pointing
+/// outside the authorized root. The Tauri asset protocol scope is narrowed at
+/// runtime to exactly that authorized root (`allow_directory`), so the app no
+/// longer ships a `$HOME/**/*` asset scope.
+#[tauri::command]
+fn resolve_markdown_asset(
+  app: tauri::AppHandle,
+  doc_path: String,
+  src: String,
+  workspace_root: Option<String>,
+) -> Result<String, String> {
+  let (root, target) = resolve_markdown_asset_path(&doc_path, &src, workspace_root.as_deref())?;
+  app
+    .asset_protocol_scope()
+    .allow_directory(&root, true)
+    .map_err(|_| "无法授权本地图片目录".to_string())?;
+  Ok(target.to_string_lossy().to_string())
+}
+
 /// Read a single Markdown file explicitly selected by the user (native file
 /// picker, recent-document reopen, or OS `open-file` event). The WebView never
 /// receives a general-purpose filesystem read permission: this command only
@@ -489,6 +598,7 @@ pub fn run() {
       scan_workspace_markdown,
       read_markdown_file,
       read_workspace_markdown_file,
+      resolve_markdown_asset,
       write_markdown_file
     ])
     .setup(|app| {
@@ -722,6 +832,103 @@ mod tests {
     assert!(
       huge_err.unwrap_err().contains("10 MB"),
       "oversized error should mention the 10 MB limit"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+  }
+
+  #[test]
+  fn test_resolve_markdown_asset_containment() {
+    let uniq = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let base = std::env::temp_dir().join(format!("fox_asset_test_{}", uniq));
+    let root = base.join("root");
+    let images = root.join("images");
+    let outside = base.join("outside");
+    fs::create_dir_all(&images).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+
+    let doc = root.join("doc.md");
+    fs::write(&doc, "# Doc").unwrap();
+    fs::write(images.join("ok.png"), [0x89, 0x50, 0x4e, 0x47]).unwrap();
+    fs::write(images.join("note.txt"), "not an image").unwrap();
+    fs::write(outside.join("secret.png"), [0x89, 0x50, 0x4e, 0x47]).unwrap();
+
+    // Symlink inside the authorized folder pointing outside must be rejected.
+    #[cfg(unix)]
+    {
+      let link = images.join("link.png");
+      std::os::unix::fs::symlink(outside.join("secret.png"), &link).unwrap();
+    }
+
+    let doc_s = doc.to_string_lossy().to_string();
+    let (resolved_root, resolved_target) = resolve_markdown_asset_path(&doc_s, "images/ok.png", None).unwrap();
+    assert_eq!(resolved_root, fs::canonicalize(&root).unwrap());
+    assert_eq!(resolved_target, fs::canonicalize(images.join("ok.png")).unwrap());
+
+    // Redundant but in-root segments are fine
+    assert!(resolve_markdown_asset_path(&doc_s, "images/../images/ok.png", None).is_ok());
+
+    // Escapes, absolute paths, schemes, Windows paths and UNC paths are rejected
+    for bad in [
+      "../outside/secret.png",
+      "../../etc/passwd",
+      "/etc/passwd",
+      "C:\\Users\\x\\secret.png",
+      "\\\\server\\share\\secret.png",
+      "file:///etc/passwd",
+      "asset://localhost/etc/passwd",
+      "https://example.com/a.png",
+      "data:image/png;base64,AAAA",
+      "",
+      "   ",
+      "images/missing.png",
+      "images/note.txt",
+      "images",
+    ] {
+      let res = resolve_markdown_asset_path(&doc_s, bad, None);
+      assert!(res.is_err(), "expected rejection for {:?}", bad);
+    }
+
+    #[cfg(unix)]
+    {
+      let link_res = resolve_markdown_asset_path(&doc_s, "images/link.png", None);
+      assert!(
+        link_res.is_err(),
+        "symlink escaping the authorized root must be rejected"
+      );
+    }
+
+    // Workspace root widens the authorized boundary to the workspace folder:
+    // the same `../assets/a.png` is rejected for a single file but allowed
+    // when the workspace root is supplied.
+    let ws = base.join("ws");
+    let ws_docs = ws.join("docs");
+    let ws_assets = ws.join("assets");
+    fs::create_dir_all(&ws_docs).unwrap();
+    fs::create_dir_all(&ws_assets).unwrap();
+    let ws_doc = ws_docs.join("guide.md");
+    fs::write(&ws_doc, "# Guide").unwrap();
+    fs::write(ws_assets.join("a.png"), [0x89, 0x50, 0x4e, 0x47]).unwrap();
+
+    let ws_doc_s = ws_doc.to_string_lossy().to_string();
+    let ws_root_s = ws.to_string_lossy().to_string();
+    assert!(
+      resolve_markdown_asset_path(&ws_doc_s, "../assets/a.png", None).is_err(),
+      "without a workspace root, parent-folder images are outside the doc folder"
+    );
+    let with_root = resolve_markdown_asset_path(&ws_doc_s, "../assets/a.png", Some(&ws_root_s));
+    assert!(
+      with_root.is_ok(),
+      "workspace root authorizes sibling folders inside the workspace"
+    );
+    let (ws_resolved_root, _) = with_root.unwrap();
+    assert_eq!(ws_resolved_root, fs::canonicalize(&ws).unwrap());
+    assert!(
+      resolve_markdown_asset_path(&ws_doc_s, "../../outside/secret.png", Some(&ws_root_s)).is_err(),
+      "workspace root still rejects escapes above the workspace"
     );
 
     let _ = fs::remove_dir_all(&base);

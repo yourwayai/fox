@@ -87,6 +87,7 @@ function renderActionIcon(iconName?: string) {
 interface RenderedMarkdownBodyProps {
   content: string;
   filePath?: string;
+  workspaceRoot?: string;
   onAnchorNavigate: (anchorId: string) => void;
   trustedDomains?: string[];
   allowedUrls?: Set<string>;
@@ -104,6 +105,7 @@ const RenderedMarkdownBody: React.FC<RenderedMarkdownBodyProps> = memo(
   ({
     content,
     filePath,
+    workspaceRoot,
     onAnchorNavigate,
     trustedDomains,
     allowedUrls,
@@ -121,6 +123,7 @@ const RenderedMarkdownBody: React.FC<RenderedMarkdownBodyProps> = memo(
             src={src}
             alt={alt}
             filePath={filePath}
+            workspaceRoot={workspaceRoot}
             trustedDomains={trustedDomains}
             allowedUrls={allowedUrls}
             allowAllDocImages={allowAllDocImages}
@@ -177,6 +180,7 @@ const RenderedMarkdownBody: React.FC<RenderedMarkdownBodyProps> = memo(
       }),
       [
         filePath,
+        workspaceRoot,
         onAnchorNavigate,
         trustedDomains,
         allowedUrls,
@@ -354,6 +358,7 @@ export const MarkdownReader: React.FC = () => {
   const activeDocId = useAppStore((s) => s.activeDocument?.id);
   const activeDocName = useAppStore((s) => s.activeDocument?.name);
   const activeDocFilePath = useAppStore((s) => s.activeDocument?.filePath);
+  const activeDocWorkspaceRoot = useAppStore((s) => s.activeDocument?.workspaceRoot);
   const activeDocContent = useAppStore((s) => s.activeDocument?.content || '');
   const activeDocInitialScrollTop = useAppStore((s) => s.activeDocument?.scrollTop || 0);
   const readingProgress = useAppStore((s) => s.readingProgress);
@@ -1333,6 +1338,7 @@ export const MarkdownReader: React.FC = () => {
                 <RenderedMarkdownBody
                   content={editDraftContent}
                   filePath={activeDocFilePath}
+                  workspaceRoot={activeDocWorkspaceRoot}
                   onAnchorNavigate={handleAnchorNavigate}
                   trustedDomains={trustedImageDomains}
                   allowedUrls={allowedImageUrls}
@@ -1360,6 +1366,7 @@ export const MarkdownReader: React.FC = () => {
               <RenderedMarkdownBody
                 content={activeDocContent}
                 filePath={activeDocFilePath}
+                workspaceRoot={activeDocWorkspaceRoot}
                 onAnchorNavigate={handleAnchorNavigate}
                 trustedDomains={trustedImageDomains}
                 allowedUrls={allowedImageUrls}

@@ -1147,6 +1147,7 @@ export const useAppStore = create<AppState>((set, get) => {
           id: docId,
           name: loaded.name,
           filePath: loaded.path,
+          workspaceRoot: ws && !ws.isWebSession ? ws.rootPath : undefined,
           content: loaded.content,
           contentHash,
           fileContentHash: loaded.contentHash,

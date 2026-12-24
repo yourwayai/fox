@@ -42,6 +42,8 @@ async function main() {
     const { StorageService } = await server.ssrLoadModule('./src/services/storageService.ts');
     const {
       resolveMarkdownImageSrc,
+      classifyMarkdownImageSrc,
+      resolveMarkdownAssetNative,
       FOX_KEYCHAIN_SERVICE,
       KEYCHAIN_PLACEHOLDER,
       isKeychainSupported,
@@ -695,7 +697,16 @@ ${'后续内容 '.repeat(100)}
       assert.ok(security.csp.includes("object-src 'none'"), 'CSP must block plugin objects');
       assert.ok(security.csp.includes('connect-src'), 'CSP must define permitted network destinations');
       assert.ok(!security.csp.includes("'unsafe-eval'"), 'Production scripts must not allow eval');
-      assert.deepEqual(security.assetProtocol?.scope, ['$HOME/**/*'], 'Asset protocol must be limited to the user home tree');
+      // The asset protocol scope is no longer a blanket $HOME tree: it starts
+      // empty and Rust dynamically allows only the validated document/workspace
+      // root (resolve_markdown_asset → allow_directory).
+      assert.deepEqual(security.assetProtocol?.scope, [], 'Static asset protocol scope must stay empty');
+      assert.equal(security.assetProtocol?.enable, true, 'Asset protocol stays enabled for validated local images');
+      const rustAssetLib = fs.readFileSync(path.join(process.cwd(), 'src-tauri', 'src', 'lib.rs'), 'utf-8');
+      assert.ok(
+        rustAssetLib.includes('asset_protocol_scope()') && rustAssetLib.includes('allow_directory(&root, true)'),
+        'Rust must dynamically allow only the validated root for asset loading'
+      );
     });
 
     // Test 20: Notarization credential log redaction (Task 17)
@@ -2109,6 +2120,111 @@ ${'后续内容 '.repeat(100)}
         globalThis.window = prevWindow;
         globalThis.isTauri = prevIsTauri;
       }
+    });
+
+    // Test 32: Local image path containment (REPAIR_PLAYBOOK stage 2)
+    await test('Local image guard: classifies paths and resolves only Rust-approved relative images', async () => {
+      // Pure classification (never touches the DOM / network)
+      assert.equal(classifyMarkdownImageSrc('./images/a.png'), 'local');
+      assert.equal(classifyMarkdownImageSrc('sub/a.png'), 'local');
+      assert.equal(classifyMarkdownImageSrc('../a.png'), 'local');
+      assert.equal(classifyMarkdownImageSrc('../../outside.png'), 'local');
+      assert.equal(classifyMarkdownImageSrc('/etc/passwd'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('C:\\Users\\x\\secret.png'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('\\\\server\\share\\secret.png'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('file:///etc/passwd'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('asset://localhost/etc/passwd'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('javascript:alert(1)'), 'rejected');
+      assert.equal(classifyMarkdownImageSrc('https://example.com/a.png'), 'remote');
+      assert.equal(classifyMarkdownImageSrc('http://example.com/a.png'), 'remote');
+      assert.equal(classifyMarkdownImageSrc('//cdn.example.com/a.png'), 'remote');
+      assert.equal(classifyMarkdownImageSrc('data:image/png;base64,AAAA'), 'inline');
+      assert.equal(classifyMarkdownImageSrc('blob:http://localhost/abc'), 'inline');
+      assert.equal(classifyMarkdownImageSrc(''), 'rejected');
+
+      // The synchronous compat resolver only passes remote/inline through;
+      // raw local paths are never returned.
+      assert.equal(resolveMarkdownImageSrc('https://example.com/fox.png', '/tmp/doc.md'), 'https://example.com/fox.png');
+      assert.equal(resolveMarkdownImageSrc('./images/a.png', '/tmp/doc.md'), '');
+      assert.equal(resolveMarkdownImageSrc('/etc/passwd', '/tmp/doc.md'), '');
+
+      const prevWindow = globalThis.window;
+      const prevIsTauri = globalThis.isTauri;
+
+      // Web mode: local images never resolve through native code
+      globalThis.isTauri = false;
+      globalThis.window = {};
+      assert.equal(await resolveMarkdownAssetNative('./images/a.png', '/Users/fox/doc.md'), null);
+
+      // Desktop mode: invokes Rust containment command and converts approved path
+      const calls = [];
+      globalThis.isTauri = true;
+      globalThis.window = {
+        __TAURI_INTERNALS__: {
+          convertFileSrc: (p) => `asset://localhost/${encodeURIComponent(p)}`,
+          invoke: async (cmd, args) => {
+            calls.push({ cmd, args });
+            if (cmd !== 'resolve_markdown_asset') throw new Error(`unexpected command ${cmd}`);
+            if (args.src === 'images/ok.png') return '/Users/fox/notes/images/ok.png';
+            if (args.src === '../assets/a.png' && args.workspaceRoot === '/Users/fox/ws') {
+              return '/Users/fox/ws/assets/a.png';
+            }
+            throw new Error('已拦截：图片路径超出授权目录范围');
+          },
+        },
+      };
+      try {
+        const ok = await resolveMarkdownAssetNative('images/ok.png', '/Users/fox/notes/doc.md');
+        assert.equal(ok, `asset://localhost/${encodeURIComponent('/Users/fox/notes/images/ok.png')}`);
+        assert.deepEqual(calls[0].args, {
+          docPath: '/Users/fox/notes/doc.md',
+          src: 'images/ok.png',
+          workspaceRoot: null,
+        });
+
+        const inWorkspace = await resolveMarkdownAssetNative(
+          '../assets/a.png',
+          '/Users/fox/ws/docs/guide.md',
+          '/Users/fox/ws'
+        );
+        assert.ok(inWorkspace, 'workspace-relative image inside the root resolves');
+        assert.equal(calls[1].args.workspaceRoot, '/Users/fox/ws');
+
+        const blocked = await resolveMarkdownAssetNative('../../outside/secret.png', '/Users/fox/notes/doc.md');
+        assert.equal(blocked, null, 'Rust rejection resolves to null (no raw path passthrough)');
+        assert.equal(await resolveMarkdownAssetNative('images/ok.png', undefined), null, 'no doc path → no resolution');
+      } finally {
+        globalThis.window = prevWindow;
+        globalThis.isTauri = prevIsTauri;
+      }
+
+      // Source contract: Rust command registered + gate only renders after validation
+      const root = process.cwd();
+      const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'lib.rs'), 'utf-8');
+      const bridge = fs.readFileSync(path.join(root, 'src', 'utils', 'tauriBridge.ts'), 'utf-8');
+      const gate = fs.readFileSync(path.join(root, 'src', 'components', 'RemoteImageGate.tsx'), 'utf-8');
+      const reader = fs.readFileSync(path.join(root, 'src', 'components', 'MarkdownReader.tsx'), 'utf-8');
+      assert.ok(rust.includes('fn resolve_markdown_asset('), 'Rust must expose resolve_markdown_asset');
+      assert.ok(/resolve_markdown_asset\s*,/.test(rust), 'resolve_markdown_asset must be registered');
+      assert.ok(rust.includes('starts_with(&root)'), 'Rust containment must use component-wise starts_with');
+      assert.ok(rust.includes('is_safe_relative_asset_src'), 'Rust must reject schemes/absolute/Windows paths');
+      assert.ok(rust.includes('asset_protocol_scope()'), 'asset protocol scope must be narrowed at runtime');
+      assert.ok(rust.includes('allow_directory(&root, true)'), 'only the authorized root may be exposed to the asset protocol');
+      const tauriConf = JSON.parse(
+        fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf-8')
+      );
+      assert.deepEqual(
+        tauriConf.app.security.assetProtocol.scope,
+        [],
+        'static asset protocol scope must stay empty (no $HOME/**/* blanket scope)'
+      );
+      assert.ok(bridge.includes("invoke<string>('resolve_markdown_asset'"), 'bridge must call the Rust containment command');
+      assert.ok(gate.includes('classifyMarkdownImageSrc'), 'gate must classify the src before rendering');
+      assert.ok(gate.includes('resolveMarkdownAssetNative'), 'gate must resolve local images natively');
+      assert.ok(!gate.includes('resolveMarkdownImageSrc'), 'gate must not use the old raw-path resolver');
+      assert.ok(gate.includes('nativeState === \'resolved\''), 'gate must render <img> only after validation');
+      assert.ok(gate.includes('已拦截本地图片'), 'gate must show a safe placeholder when blocked');
+      assert.ok(reader.includes('workspaceRoot={activeDocWorkspaceRoot}'), 'reader must pass the workspace root');
     });
 
     console.log(`\n📊 Test Results: ${passed} passed, ${failed} failed`);

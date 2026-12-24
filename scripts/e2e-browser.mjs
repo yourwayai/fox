@@ -53,6 +53,17 @@ const REMOTE_IMAGE_DOC = [
   '',
 ].join('\n');
 
+const LOCAL_IMAGE_DOC = [
+  '# Local image fixture',
+  '',
+  '![local-ok](./images/local-only.png)',
+  '',
+  '![local-escape](../../outside/secret.png)',
+  '',
+  '![local-absolute](/etc/passwd)',
+  '',
+].join('\n');
+
 const EDIT_DOC = [
   '# Edit save fixture',
   '',
@@ -313,6 +324,53 @@ async function scenarioRemoteImageGate(browser, baseUrl) {
       timeout: 5_000,
     });
     assert.equal(imageRequests.length, 1, `expected exactly one attempted request after opt-in, got ${imageRequests.length}`);
+  } finally {
+    await context.close();
+  }
+}
+
+/// Scenario 2b — Local image guard ---------------------------------------------
+
+async function scenarioLocalImageGuard(browser, baseUrl) {
+  const { context, page } = await newScenarioContext(browser, baseUrl, 'local-image');
+  const localImageRequests = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (/local-only\.png|outside\/secret\.png|etc\/passwd/i.test(url)) localImageRequests.push(url);
+  });
+  try {
+    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    await page.getByText('打开文件', { exact: false }).first().waitFor({ timeout: 20_000 });
+
+    const { single } = findFileInputs(page);
+    await single.setInputFiles({
+      name: 'local-image.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(LOCAL_IMAGE_DOC, 'utf-8'),
+    });
+    await page.getByText('local-image.md').first().waitFor({ timeout: 10_000 });
+
+    // All three local references must render the safe placeholder; none may
+    // create an <img> or trigger a network request in browser (web) mode.
+    await page.waitForFunction(
+      () => (document.body.innerText.match(/已拦截本地图片/g) || []).length >= 3,
+      { timeout: 10_000 }
+    );
+    await page.waitForTimeout(400);
+
+    const mountedLocalImages = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('img')).filter((img) =>
+        /local-only\.png|secret\.png|etc\/passwd/i.test(img.getAttribute('src') || img.src || '')
+      ).length
+    );
+    assert.equal(mountedLocalImages, 0, 'unvalidated local paths must never mount an <img>');
+    assert.deepEqual(
+      localImageRequests,
+      [],
+      `blocked local images must not issue network requests, got: ${localImageRequests.join(', ')}`
+    );
+    const bodyText = await page.locator('body').innerText();
+    assert.ok(!bodyText.includes('外链图片已拦截'), 'local paths must not be mislabeled as remote images');
   } finally {
     await context.close();
   }
@@ -1096,6 +1154,7 @@ async function main() {
   const scenarios = [
     ['Mermaid security: malicious diagram payload renders inert with no external requests', scenarioMermaidSecurity],
     ['Remote image gate: external images are blocked by default with zero network requests', scenarioRemoteImageGate],
+    ['Local image guard: unvalidated local image paths render a placeholder with zero requests', scenarioLocalImageGuard],
     ['API key masking: saved key is shown masked and never leaks into the DOM', scenarioApiKeyMasking],
     ['Workspace boundary: folder import keeps only Markdown and drops ignored directories', scenarioWorkspaceBoundary],
     ['Edit save: edit mode saves to session, shows notice, and updates the document', scenarioEditSave],

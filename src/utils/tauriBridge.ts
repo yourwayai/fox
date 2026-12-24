@@ -346,58 +346,61 @@ export async function openExternal(url: string): Promise<void> {
   }
 }
 
+export type MarkdownImageSrcKind = 'remote' | 'inline' | 'local' | 'rejected';
+
 /**
- * Resolve relative markdown image links to Tauri asset protocol URL or pass through web URLs.
- * Resolves paths like './images/pic.png' or '../assets/pic.png' against the doc's disk folder.
+ * Classify a Markdown image `src` before any DOM or network action:
+ * - `remote`: http(s) / protocol-relative URLs → must pass the image gate confirmation
+ * - `inline`: data: / blob: → safe to render directly (no local file access)
+ * - `local`: plain relative path → must be validated by Rust `resolve_markdown_asset`
+ * - `rejected`: absolute paths, `file:` / `asset:` / any other scheme, Windows drive or UNC paths
  */
-export function resolveMarkdownImageSrc(src: string, docPath?: string): string {
-  if (!src) return '';
-
-  // Remote, data, or blob URLs are left intact
-  if (/^(https?:\/\/|data:|blob:)/i.test(src)) {
-    return src;
-  }
-
-  if (isTauriApp() && docPath) {
-    try {
-      // Find the folder of the document
-      const lastSlash = Math.max(docPath.lastIndexOf('/'), docPath.lastIndexOf('\\'));
-      const docDir = lastSlash >= 0 ? docPath.substring(0, lastSlash) : '';
-
-      if (docDir) {
-        // Resolve relative path segments
-        const fullPath = normalizePath(`${docDir}/${src}`);
-        return convertFileSrc(fullPath);
-      }
-    } catch (err) {
-      console.warn('[tauriBridge] Failed to convert local file image:', err);
-    }
-  }
-
-  return src;
+export function classifyMarkdownImageSrc(src: string): MarkdownImageSrcKind {
+  const raw = (src || '').trim();
+  if (!raw) return 'rejected';
+  if (/^(?:https?:)?\/\//i.test(raw)) return 'remote';
+  if (/^(?:data|blob):/i.test(raw)) return 'inline';
+  // Any other explicit scheme (file:, asset:, javascript:, ftp:, …) or Windows drive (C:)
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return 'rejected';
+  if (raw.startsWith('/') || raw.includes('\\') || raw.includes('\0')) return 'rejected';
+  return 'local';
 }
 
-function normalizePath(rawPath: string): string {
-  const isWindows = rawPath.includes(':\\');
-  const separator = isWindows ? '\\' : '/';
-  const parts = rawPath.replace(/\\/g, '/').split('/');
-  const stack: string[] = [];
+/**
+ * Synchronous, side-effect-free resolver kept for compatibility: only remote
+ * and inline URLs pass through; local paths are never returned unvalidated
+ * (use `resolveMarkdownAssetNative` in desktop mode).
+ */
+export function resolveMarkdownImageSrc(src: string): string {
+  const kind = classifyMarkdownImageSrc(src);
+  if (kind === 'remote' || kind === 'inline') return src;
+  return '';
+}
 
-  for (const part of parts) {
-    if (!part || part === '.') continue;
-    if (part === '..') {
-      if (stack.length > 0 && stack[stack.length - 1] !== '..') {
-        stack.pop();
-      } else {
-        stack.push('..');
-      }
-    } else {
-      stack.push(part);
-    }
+/**
+ * Validate a relative local image path with the Rust `resolve_markdown_asset`
+ * command (canonical path containment inside the document folder or workspace
+ * root) and convert the approved absolute path into a Tauri asset URL.
+ * Returns null when the path is outside the authorized root or unavailable.
+ */
+export async function resolveMarkdownAssetNative(
+  src: string,
+  docPath?: string,
+  workspaceRoot?: string
+): Promise<string | null> {
+  if (!isTauriApp() || !docPath) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const canonicalPath = await invoke<string>('resolve_markdown_asset', {
+      docPath,
+      src,
+      workspaceRoot: workspaceRoot ?? null,
+    });
+    return convertFileSrc(canonicalPath);
+  } catch {
+    // Paths and reasons are intentionally not logged; the UI shows a safe placeholder.
+    return null;
   }
-
-  const prefix = rawPath.startsWith('/') ? '/' : '';
-  return prefix + stack.join(separator);
 }
 
 /**

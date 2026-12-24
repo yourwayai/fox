@@ -558,4 +558,7 @@ export const en: Record<string, string> = {
     'Undid the last patch and restored the local source file',
   '已撤销上次 Patch 并恢复原文档内容':
     'Undid the last patch and restored the previous document content',
+  '已拦截本地图片：路径超出授权目录或文件不可用':
+    'Local image blocked: the path is outside the authorized folder or the file is unavailable',
+  '正在校验本地图片…': 'Checking local image…',
 };

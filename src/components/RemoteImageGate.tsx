@@ -1,13 +1,18 @@
-import React, { useState, memo } from 'react';
+import React, { useEffect, useState, memo } from 'react';
 import { ShieldAlert, ShieldCheck, Eye, AlertTriangle } from 'lucide-react';
-import { resolveMarkdownImageSrc } from '../utils/tauriBridge';
-import { isRemoteImageUrl, extractImageHostname, isImageDomainTrusted } from '../utils/security';
+import {
+  classifyMarkdownImageSrc,
+  isTauriApp,
+  resolveMarkdownAssetNative,
+} from '../utils/tauriBridge';
+import { isImageDomainTrusted, extractImageHostname } from '../utils/security';
 import { useI18n } from '../i18n/useI18n';
 
 export interface RemoteImageGateProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src?: string;
   alt?: string;
   filePath?: string;
+  workspaceRoot?: string;
   trustedDomains?: string[];
   allowedUrls?: Set<string>;
   allowAllDocImages?: boolean;
@@ -27,6 +32,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
     src,
     alt,
     filePath,
+    workspaceRoot,
     trustedDomains = [],
     allowedUrls,
     allowAllDocImages = false,
@@ -39,14 +45,93 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
     const { t } = useI18n();
     const [localAllowed, setLocalAllowed] = useState(false);
     const [hasError, setHasError] = useState(false);
+    const [nativeSrc, setNativeSrc] = useState<string | null>(null);
+    const [nativeState, setNativeState] = useState<'idle' | 'pending' | 'resolved' | 'blocked'>('idle');
 
-    const resolvedSrc = resolveMarkdownImageSrc(src || '', filePath);
+    const resolvedSrc = (src || '').trim();
+    const kind = classifyMarkdownImageSrc(resolvedSrc);
+
+    // Local relative images are never rendered from the raw path: they must
+    // first pass Rust canonical-path containment inside the authorized root.
+    useEffect(() => {
+      let cancelled = false;
+      setHasError(false);
+      if (kind !== 'local') {
+        setNativeSrc(null);
+        setNativeState('idle');
+        return;
+      }
+      if (!isTauriApp() || !filePath) {
+        setNativeSrc(null);
+        setNativeState('blocked');
+        return;
+      }
+      setNativeSrc(null);
+      setNativeState('pending');
+      void resolveMarkdownAssetNative(resolvedSrc, filePath, workspaceRoot).then((assetUrl) => {
+        if (cancelled) return;
+        if (assetUrl) {
+          setNativeSrc(assetUrl);
+          setNativeState('resolved');
+        } else {
+          setNativeSrc(null);
+          setNativeState('blocked');
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [resolvedSrc, kind, filePath, workspaceRoot]);
+
     if (!resolvedSrc) return null;
 
-    const isRemote = isRemoteImageUrl(resolvedSrc);
+    const blockedPlaceholder = (
+      <span
+        className="flex my-3 p-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-900/60 text-xs text-neutral-600 dark:text-neutral-400 items-center gap-2"
+        title={alt || undefined}
+      >
+        <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0" />
+        <span className="truncate">{t('已拦截本地图片：路径超出授权目录或文件不可用')}</span>
+      </span>
+    );
 
-    // Local assets (file, asset://, data:, blob:) load directly
-    if (!isRemote) {
+    // Absolute paths, file:/asset: or unknown schemes are rejected outright
+    if (kind === 'rejected') {
+      return blockedPlaceholder;
+    }
+
+    // Relative local image: only render after Rust path validation succeeded
+    if (kind === 'local') {
+      if (nativeState === 'resolved' && nativeSrc) {
+        if (hasError) {
+          return blockedPlaceholder;
+        }
+        return (
+          <img
+            src={nativeSrc}
+            alt={alt || ''}
+            loading="lazy"
+            onError={() => setHasError(true)}
+            className={
+              className ||
+              'max-w-full rounded-md shadow-sm my-3 border border-neutral-200 dark:border-neutral-800'
+            }
+            {...props}
+          />
+        );
+      }
+      if (nativeState === 'blocked') {
+        return blockedPlaceholder;
+      }
+      return (
+        <span className="flex my-3 p-3 rounded-lg border border-dashed border-neutral-200 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/40 text-xs text-neutral-500 dark:text-neutral-400 items-center gap-2">
+          <span className="truncate">{t('正在校验本地图片…')}</span>
+        </span>
+      );
+    }
+
+    // Inline data:/blob: images carry no local-file or network risk
+    if (kind === 'inline') {
       return (
         <img
           src={resolvedSrc}
@@ -61,6 +146,7 @@ export const RemoteImageGate: React.FC<RemoteImageGateProps> = memo(
       );
     }
 
+    // Remote URL → confirmation gate
     const hostname = extractImageHostname(resolvedSrc);
     const isDomainTrusted = isImageDomainTrusted(hostname, trustedDomains);
     const isUrlAllowed = allowedUrls?.has(resolvedSrc) || localAllowed;
